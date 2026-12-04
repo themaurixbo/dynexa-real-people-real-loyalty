@@ -8,5 +8,8 @@ Everything here was added after baseline `5501852`.
 | Dec 3 | Fixes for nine money-moving flaws; payments and gift links require a wallet signature | `apps/api`, `apps/web` | 9 security tests, typecheck, web build |
 | Dec 3 | `DXAToken` ERC-20: capped, role-gated issuance | `packages/contracts` | 12 unit tests |
 | Dec 3 | Uniswap v4 DXA / MOCK USDC pool and swap on a Sepolia fork | `packages/contracts/test` | 2 fork tests |
+| Dec 4 | Verified sign-in, company accounts with roles, platform verification of companies, append-only audit log | `apps/api`, `apps/web` | access-control tests |
+| Dec 4 | Suppliers with review and second-person wallet approval; invoices with document fingerprint; per-currency limits; idempotent payment intents up to `approved` | `apps/api`, `apps/web` | policy and API tests; screens checked locally against the test API with a test token |
+| Dec 4 | Fix: browsers could not send PUT, PATCH or DELETE (editing a campaign failed cross-origin) | `apps/api` | preflight test |
 
 Not deployed: nothing above is live.

@@ -1,6 +1,6 @@
 # Security review
 
-Reviewed Dec 3, 2026 against baseline `5501852`. Not an audit.
+Reviewed Dec 3–4, 2026 against baseline `5501852`. Not an audit.
 
 **The live deployment runs the baseline and has not been patched.** The fixes
 below exist only on the hackathon branch.
@@ -18,10 +18,18 @@ below exist only on the hackathon branch.
 | S7 | High | One deposit could produce several claim links | Unique `from_tx_hash` | test |
 | S8 | High | A link claimed concurrently could pay twice | Status flips before money moves | code review; the race did not reproduce locally |
 | S9 | High | A reverted transaction was recorded as successful | Receipt status is required | code review |
+| S10 | Critical | No authentication on business and admin endpoints (kill switch, campaigns, funding, approvals, charges, business wallet) | Privy access token verified on the server; company membership and role; spending needs a company verified by a platform admin | test |
+| S11 | Critical | Gift redemption codes were readable by address and redemption was open | Codes only for the holder; only the issuing company redeems | test (listing) |
+| S12 | High | Identity was a `contact` string sent by the client | Identity and wallets come from the verified account; unproven wallets lose standing | test |
+| S13 | Low | Balances and activity readable by address | Only the caller's own | code review |
+| S14 | High | Two approvals of one held claim could both pay | The claim is taken before paying | test |
+| S15 | Medium | Two simultaneous welcome requests could mint two gifts | Per-user lock | code review |
 
-`apps/api/test/security.test.ts` runs the real API against a throwaway database
-and a local anvil chain. At baseline 7 of its 9 active tests failed. With the
-fixes all 9 passed on five consecutive runs; 2 are TODOs for open findings.
+The suite in `apps/api/test/` runs the real API against a throwaway database, a
+local anvil chain and a loopback stand-in for Privy; tokens are signed with a
+per-run key and verified by the same code as production. On Dec 3, 7 of the 9
+first money tests failed at baseline. On Dec 4 all 43 tests passed (security,
+access control, policy, supplier payments).
 
 S5 matches exact bytes only: a second photo of the same receipt is not detected.
 
@@ -29,21 +37,15 @@ S5 matches exact bytes only: a second photo of the same receipt is not detected.
 
 | # | Severity | Finding |
 |---|---|---|
-| O1 | Critical | No authentication on business and admin endpoints: kill switch, create / fund / pause / close campaign, approve / reject claim, create charge, business wallet. Anyone can spend the business key's funds. |
-| O2 | Critical | `GET /gifts?address=` returns redemption codes and `POST /redeem` is open: anyone can burn anyone's gift |
-| O3 | High | User identity is a `contact` string sent by the client; claims, World binding and the welcome gift trust it |
 | O4 | High | The World proof's signal is not checked against the wallet on the server |
-| O5 | High | One hot key in `.env` is deployer, business, escrow and token owner |
+| O5 | High | One hot key in `.env` is deployer, business, escrow and token owner. Since S10 only admin-verified companies can spend from it, but any of them can spend all of it |
 | O6 | Medium | The verifier fetches arbitrary URLs supplied by users (SSRF) |
 | O7 | Medium | Per-person claim limit can be raced |
 | O8 | Medium | No rate limiting; each claim costs a model call and a verifier fee |
-| O9 | Low | Balances and activity are readable by address |
+| O10 | Medium | Balances, wallets and claims created before sign-in existed were not audited for abuse of S1–S12 |
+| O11 | Low | The second-person rule stops one account, not one person holding two; an owner can switch it off (audited) |
 
-O1–O3 are closed by authenticated company and user accounts, the next milestone.
+Not yet verified: a real Privy sign-in against these changes. The project's Privy
+credentials do return a token verification key (checked Dec 4).
 
-## Before deploying these fixes
-
-- Apply migration `0008` (unique deposit hash). The live table had no duplicates
-  on Dec 3.
-- API and web must ship together: the web app now signs payments and gift links.
-- Wallet-signature prompts in the Privy UI still need a test with a real login.
+See [DEPLOYMENT.md](DEPLOYMENT.md) before releasing.
