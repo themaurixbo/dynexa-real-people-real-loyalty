@@ -199,6 +199,7 @@ export const api = {
     toContact?: string;
     amountUsdc: string;
     fromTxHash: string;
+    signature: string;
     note?: string;
   }) =>
     req<{ code: string; amountUsdc: string; autoDelivered?: { toAddress: string; txHash: string } }>(
@@ -216,6 +217,7 @@ export const api = {
     fromAddress: string;
     fromContact?: string;
     fromTxHash: string;
+    signature: string;
     toContact?: string;
     note?: string;
   }) =>
@@ -241,10 +243,10 @@ export const api = {
     req<{ code: string; amountDynexa: string; status: string; businessName: string }>(
       `/dynexa/charges/${code}`,
     ),
-  payDynexaCharge: (code: string, address: string, contact?: string) =>
+  payDynexaCharge: (code: string, address: string, signature: string) =>
     req<{ status: string; amountDynexa: string }>(`/dynexa/charges/${code}/pay`, {
       method: "POST",
-      body: JSON.stringify({ address, contact }),
+      body: JSON.stringify({ address, signature }),
     }),
 };
 

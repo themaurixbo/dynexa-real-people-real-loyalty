@@ -335,7 +335,7 @@ export const p2pTransfers = pgTable("p2p_transfers", {
   giftIssuanceId: uuid("gift_issuance_id"),
   note: text("note"),
   status: p2pTransferStatus("status").notNull().default("pending"),
-  fromTxHash: text("from_tx_hash").notNull(),
+  fromTxHash: text("from_tx_hash").notNull().unique(),
   toTxHash: text("to_tx_hash"),
   createdAt: createdAt(),
   claimedAt: timestamp("claimed_at", { withTimezone: true }),

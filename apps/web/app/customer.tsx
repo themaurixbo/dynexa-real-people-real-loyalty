@@ -432,7 +432,6 @@ function Home({
       {(paying || dynexaChargeCode) && wallet && (
         <DynexaPayModal
           wallet={wallet}
-          contact={contact}
           initialCode={dynexaChargeCode}
           onPaid={load}
           onClose={() => {

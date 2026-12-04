@@ -65,7 +65,8 @@ export async function runRewardClaim(reqBody: ClaimRequest): Promise<ClaimResult
   const nullifierHash = verification
     ? keccak256(toHex(verification.nullifierHash))
     : keccak256(toHex(`unverified:${user.id}`));
-  const receiptHash = keccak256(toHex(reqBody.receiptRef));
+  // Hash the proof itself — a client-chosen reference would let one photo pay forever.
+  const receiptHash = keccak256(toHex(reqBody.evidenceUrl ?? reqBody.receiptRef));
 
   // Referral: resolve the link, but never pay a self-referral.
   let referral = reqBody.referralCode
@@ -172,16 +173,6 @@ export async function runRewardClaim(reqBody: ClaimRequest): Promise<ClaimResult
     })
     .returning();
 
-  if (!dup && (reqBody.evidenceUrl || reqBody.evidenceText)) {
-    await db.insert(receipts).values({
-      userId: user.id,
-      campaignId: campaign.id,
-      receiptHash,
-      externalRef: reqBody.receiptRef,
-      extracted: { url: reqBody.evidenceUrl, text: reqBody.evidenceText },
-    });
-  }
-
   await db.insert(aiDecisions).values({
     claimId: claim.id,
     model: verdict.model,
@@ -220,6 +211,25 @@ export async function runRewardClaim(reqBody: ClaimRequest): Promise<ClaimResult
     await finish(claim.id, "rejected", rejectReason!);
     await audit("agent", "claim.rejected", "claim", claim.id, { reason: rejectReason });
     return { claimId: claim.id, status: "rejected", reason: rejectReason!, reasonCodes };
+  }
+
+  // Reserve the proof before paying. The unique hash makes this the lock against
+  // the same photo arriving twice at once; rejected proofs stay reusable.
+  const reserved = await db
+    .insert(receipts)
+    .values({
+      userId: user.id,
+      campaignId: campaign.id,
+      receiptHash,
+      externalRef: reqBody.receiptRef,
+      extracted: { url: reqBody.evidenceUrl, text: reqBody.evidenceText },
+    })
+    .onConflictDoNothing()
+    .returning({ id: receipts.id });
+  if (!reserved.length) {
+    const reason = "This receipt was already used.";
+    await finish(claim.id, "rejected", reason);
+    return { claimId: claim.id, status: "rejected", reason, reasonCodes };
   }
 
   if (policy.outcome === "needs_approval") {

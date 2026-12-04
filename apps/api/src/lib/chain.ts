@@ -284,9 +284,23 @@ export async function treasuryBalance(treasury: `0x${string}`) {
   return publicClient.readContract({ address: treasury, abi: treasuryAbi, functionName: "balance" });
 }
 
+/** Broadcast but not confirmed: the money may or may not have moved. */
+export class UnconfirmedTxError extends Error {
+  constructor(readonly txHash: `0x${string}`) {
+    super(`Transaction ${txHash} was sent but not confirmed yet.`);
+  }
+}
+
+/** A hash alone is not success: wait for the receipt and require it to succeed. */
 async function send(hash: Promise<`0x${string}`>) {
   const h = await hash;
-  await publicClient.waitForTransactionReceipt({ hash: h });
+  let status: "success" | "reverted";
+  try {
+    status = (await publicClient.waitForTransactionReceipt({ hash: h })).status;
+  } catch {
+    throw new UnconfirmedTxError(h);
+  }
+  if (status !== "success") throw new Error(`Transaction ${h} reverted.`);
   return h;
 }
 

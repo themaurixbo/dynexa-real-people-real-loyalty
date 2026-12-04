@@ -8,16 +8,47 @@ import {
   sendUsdc,
   transferEscrow,
   transferGiftFromEscrow,
+  UnconfirmedTxError,
   usdc,
   verifyGiftTransfer,
   verifyUsdcTransfer,
 } from "../lib/chain.js";
 import { env } from "../lib/env.js";
+import { depositMessage, signedBy } from "../lib/signatures.js";
 
 const { p2pTransfers, giftTokenIssuances, users, wallets } = schema;
 
 function genCode() {
   return randomBytes(5).toString("hex").toUpperCase();
+}
+
+const signature = z.string().regex(/^0x[a-fA-F0-9]+$/);
+const NOT_YOURS = "Sign with the wallet that made the deposit.";
+
+/**
+ * Flip pending -> claimed before any money moves, so a link pays out once. The
+ * flag is released only when we know nothing happened on-chain.
+ */
+async function payOutOnce(id: string, pay: () => Promise<`0x${string}`>) {
+  const taken = await db
+    .update(p2pTransfers)
+    .set({ status: "claimed", claimedAt: new Date() })
+    .where(and(eq(p2pTransfers.id, id), eq(p2pTransfers.status, "pending")))
+    .returning({ id: p2pTransfers.id });
+  if (!taken.length) return null;
+  try {
+    return await pay();
+  } catch (e) {
+    if (e instanceof UnconfirmedTxError) {
+      await db.update(p2pTransfers).set({ toTxHash: e.txHash }).where(eq(p2pTransfers.id, id));
+    } else {
+      await db
+        .update(p2pTransfers)
+        .set({ status: "pending", claimedAt: null })
+        .where(eq(p2pTransfers.id, id));
+    }
+    throw e;
+  }
 }
 
 /**
@@ -34,16 +65,27 @@ export async function transferRoutes(app: FastifyInstance) {
         fromAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
         fromContact: z.string().optional(),
         toContact: z.string().optional(),
-        amountUsdc: z.string(),
+        amountUsdc: z.string().regex(/^\d{1,7}(\.\d{1,6})?$/),
         fromTxHash: z.string().regex(/^0x[a-fA-F0-9]{64}$/),
+        signature,
         note: z.string().max(140).optional(),
       })
       .parse(req.body);
 
+    const proof = depositMessage(body.fromTxHash, body.toContact);
+    if (!(await signedBy(body.fromAddress, proof, body.signature))) {
+      return reply.code(401).send({ error: NOT_YOURS });
+    }
+
     const existing = await db.query.p2pTransfers.findFirst({
       where: eq(p2pTransfers.fromTxHash, body.fromTxHash),
     });
-    if (existing) return { code: existing.code, amountUsdc: existing.amountUsdc };
+    if (existing) {
+      if (existing.fromAddress.toLowerCase() !== body.fromAddress.toLowerCase()) {
+        return reply.code(401).send({ error: NOT_YOURS });
+      }
+      return { code: existing.code, amountUsdc: existing.amountUsdc };
+    }
 
     const amount = usdc(body.amountUsdc);
     const ok = await verifyUsdcTransfer(body.fromTxHash as `0x${string}`, {
@@ -72,7 +114,9 @@ export async function transferRoutes(app: FastifyInstance) {
         note: body.note,
         fromTxHash: body.fromTxHash,
       })
+      .onConflictDoNothing()
       .returning();
+    if (!row) return reply.code(409).send({ error: "That deposit already has a link." });
 
     // Direct send: if the contact already has a real Privy wallet, deliver right away.
     if (body.toContact) {
@@ -85,12 +129,12 @@ export async function transferRoutes(app: FastifyInstance) {
             and(eq(wallets.ownerId, toUser.id), eq(wallets.ownerType, "user"), eq(wallets.provider, "privy")),
           );
         if (w) {
-          const txHash = await sendUsdc(w.address as `0x${string}`, amount);
+          const txHash = await payOutOnce(row.id, () => sendUsdc(w.address as `0x${string}`, amount));
           await db
             .update(p2pTransfers)
-            .set({ status: "claimed", toAddress: w.address, toUserId: toUser.id, toTxHash: txHash, claimedAt: new Date() })
+            .set({ toAddress: w.address, toUserId: toUser.id, toTxHash: txHash })
             .where(eq(p2pTransfers.id, row.id));
-          return { code, amountUsdc: body.amountUsdc, autoDelivered: { toAddress: w.address, txHash } };
+          return { code, amountUsdc: body.amountUsdc, autoDelivered: { toAddress: w.address, txHash: txHash! } };
         }
       }
     }
@@ -126,7 +170,9 @@ export async function transferRoutes(app: FastifyInstance) {
       return reply.code(409).send({ error: `This gift link was already ${t.status}.` });
     }
 
-    const txHash = await sendUsdc(body.address as `0x${string}`, usdc(t.amountUsdc));
+    const amount = usdc(t.amountUsdc);
+    const txHash = await payOutOnce(t.id, () => sendUsdc(body.address as `0x${string}`, amount));
+    if (!txHash) return reply.code(409).send({ error: "This gift link was already claimed." });
     const toUser = body.contact
       ? await findOrCreateUser(body.contact, body.address as `0x${string}`)
       : undefined;
@@ -155,15 +201,26 @@ export async function transferRoutes(app: FastifyInstance) {
         fromAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
         fromContact: z.string().optional(),
         fromTxHash: z.string().regex(/^0x[a-fA-F0-9]{64}$/),
+        signature,
         toContact: z.string().optional(),
         note: z.string().max(140).optional(),
       })
       .parse(req.body);
 
+    const proof = depositMessage(body.fromTxHash, body.toContact);
+    if (!(await signedBy(body.fromAddress, proof, body.signature))) {
+      return reply.code(401).send({ error: NOT_YOURS });
+    }
+
     const existing = await db.query.p2pTransfers.findFirst({
       where: eq(p2pTransfers.fromTxHash, body.fromTxHash),
     });
-    if (existing) return { code: existing.code };
+    if (existing) {
+      if (existing.fromAddress.toLowerCase() !== body.fromAddress.toLowerCase()) {
+        return reply.code(401).send({ error: NOT_YOURS });
+      }
+      return { code: existing.code };
+    }
 
     const issuance = await db.query.giftTokenIssuances.findFirst({
       where: eq(giftTokenIssuances.id, body.issuanceId),
@@ -200,7 +257,9 @@ export async function transferRoutes(app: FastifyInstance) {
         note: body.note,
         fromTxHash: body.fromTxHash,
       })
+      .onConflictDoNothing()
       .returning();
+    if (!row) return reply.code(409).send({ error: "That deposit already has a link." });
     // the token now sits with the escrow, not the sender
     await db
       .update(giftTokenIssuances)
@@ -218,10 +277,9 @@ export async function transferRoutes(app: FastifyInstance) {
             and(eq(wallets.ownerId, toUser.id), eq(wallets.ownerType, "user"), eq(wallets.provider, "privy")),
           );
         if (w) {
-          const txHash = await transferGiftFromEscrow(
-            env.giftTokenAddress,
-            BigInt(issuance.tokenId),
-            w.address as `0x${string}`,
+          const giftToken = env.giftTokenAddress;
+          const txHash = await payOutOnce(row.id, () =>
+            transferGiftFromEscrow(giftToken, BigInt(issuance.tokenId), w.address as `0x${string}`),
           );
           await db
             .update(giftTokenIssuances)
@@ -229,9 +287,9 @@ export async function transferRoutes(app: FastifyInstance) {
             .where(eq(giftTokenIssuances.id, issuance.id));
           await db
             .update(p2pTransfers)
-            .set({ status: "claimed", toAddress: w.address, toUserId: toUser.id, toTxHash: txHash, claimedAt: new Date() })
+            .set({ toAddress: w.address, toUserId: toUser.id, toTxHash: txHash })
             .where(eq(p2pTransfers.id, row.id));
-          return { code, autoDelivered: { toAddress: w.address, txHash } };
+          return { code, autoDelivered: { toAddress: w.address, txHash: txHash! } };
         }
       }
     }
@@ -279,11 +337,12 @@ export async function transferRoutes(app: FastifyInstance) {
       return reply.code(409).send({ error: `This gift link was already ${t.status}.` });
     }
 
-    const txHash = await transferGiftFromEscrow(
-      env.giftTokenAddress,
-      BigInt(t.giftTokenId),
-      body.address as `0x${string}`,
+    const giftToken = env.giftTokenAddress;
+    const tokenId = BigInt(t.giftTokenId);
+    const txHash = await payOutOnce(t.id, () =>
+      transferGiftFromEscrow(giftToken, tokenId, body.address as `0x${string}`),
     );
+    if (!txHash) return reply.code(409).send({ error: "This gift link was already claimed." });
     const toUser = body.contact
       ? await findOrCreateUser(body.contact, body.address as `0x${string}`)
       : undefined;

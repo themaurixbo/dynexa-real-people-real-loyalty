@@ -57,6 +57,13 @@
       "when": 1790773667545,
       "tag": "0007_lonely_talon",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796347002333,
+      "tag": "0008_woozy_scalphunter",
+      "breakpoints": true
     }
   ]
 }

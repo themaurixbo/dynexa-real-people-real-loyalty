@@ -42,7 +42,12 @@ function isPhoto(url?: string): boolean {
 export async function checkEvidence(input: VerdictInput): Promise<Verdict> {
   const resolvedUrl = await resolveEvidenceUrl(input.evidenceUrl);
   const resolved = { ...input, evidenceUrl: resolvedUrl };
-  const verdict = env.openaiKey && isPhoto(resolvedUrl) ? await visionCheck(resolved) : ruleCheck(resolved);
+  // Typed text is never proof: every reward needs an image.
+  const verdict = !isPhoto(resolvedUrl)
+    ? { valid: false, reason: "A photo or post link is required as proof.", model: "rule-v1" }
+    : env.openaiKey
+      ? await visionCheck(resolved)
+      : ruleCheck(resolved);
 
   const paymentTx = await payVerifier();
   return { ...verdict, paymentTx };

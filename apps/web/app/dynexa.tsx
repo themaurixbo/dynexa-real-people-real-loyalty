@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import jsQR from "jsqr";
+import { useSignMessage } from "@privy-io/react-auth";
+import { payMessage } from "../lib/signatures";
 import { api } from "../lib/api";
 import { Card, Logo } from "./ui";
 import { TrackLoader } from "./loader";
@@ -40,13 +42,11 @@ type ChargeInfo = { code: string; amountDynexa: string; businessName: string };
  */
 export function DynexaPayModal({
   wallet,
-  contact,
   initialCode,
   onClose,
   onPaid,
 }: {
   wallet: string;
-  contact: string;
   initialCode?: string | null;
   onClose: () => void;
   onPaid: () => void;
@@ -55,6 +55,7 @@ export function DynexaPayModal({
   const [charge, setCharge] = useState<ChargeInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [paidAmount, setPaidAmount] = useState<string | null>(null);
+  const { signMessage } = useSignMessage();
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
@@ -139,7 +140,11 @@ export function DynexaPayModal({
     if (!charge) return;
     setPhase("paying");
     try {
-      const r = await api.payDynexaCharge(charge.code, wallet, contact);
+      const { signature } = await signMessage(
+        { message: payMessage(charge.code, charge.amountDynexa) },
+        { address: wallet },
+      );
+      const r = await api.payDynexaCharge(charge.code, wallet, signature);
       setPaidAmount(r.amountDynexa);
       setPhase("done");
       onPaid();

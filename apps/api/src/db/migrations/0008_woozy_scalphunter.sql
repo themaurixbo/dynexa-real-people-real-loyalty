@@ -1,0 +1,1 @@
+ALTER TABLE "p2p_transfers" ADD CONSTRAINT "p2p_transfers_from_tx_hash_unique" UNIQUE("from_tx_hash");

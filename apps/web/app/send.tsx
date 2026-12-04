@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useSendTransaction } from "@privy-io/react-auth";
+import { useSendTransaction, useSignMessage } from "@privy-io/react-auth";
+import { depositMessage } from "../lib/signatures";
 import { api, type TransferInfo } from "../lib/api";
 import { USDC, arcTestnet, giftTransferData, usdcBalance, usdcTransferData } from "../lib/chain";
 import { Card, CopyButton, Logo, TxLink } from "./ui";
@@ -26,6 +27,7 @@ export function SendModal({
   onClose: () => void;
 }) {
   const { sendTransaction } = useSendTransaction();
+  const { signMessage } = useSignMessage();
   const [amount, setAmount] = useState("1");
   const [toContact, setToContact] = useState("");
   const [note, setNote] = useState("");
@@ -55,7 +57,12 @@ export function SendModal({
         gasLimit: 120_000,
         chainId: arcTestnet.id,
       });
+      const { signature } = await signMessage(
+        { message: depositMessage(hash, toContact || undefined) },
+        { address: wallet },
+      );
       const r = await api.createTransfer({
+        signature,
         fromAddress: wallet,
         fromContact: contact,
         toContact: toContact || undefined,
@@ -310,6 +317,7 @@ export function GiftShareModal({
   onSent: () => void;
 }) {
   const { sendTransaction } = useSendTransaction();
+  const { signMessage } = useSignMessage();
   const [toContact, setToContact] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -329,7 +337,12 @@ export function GiftShareModal({
         gasLimit: 200_000,
         chainId: arcTestnet.id,
       });
+      const { signature } = await signMessage(
+        { message: depositMessage(hash, toContact || undefined) },
+        { address: wallet },
+      );
       const r = await api.createGiftTransfer({
+        signature,
         issuanceId,
         fromAddress: wallet,
         fromContact: contact,
