@@ -24,6 +24,18 @@ after(stopStack);
 
 const ID = randomUUID();
 
+describe("browser access", () => {
+  test("a preflight allows every method the web app uses", async () => {
+    for (const method of ["PUT", "PATCH", "DELETE"]) {
+      const r = await fetch("http://127.0.0.1:4599/me", {
+        method: "OPTIONS",
+        headers: { origin: "https://app.example", "access-control-request-method": method },
+      });
+      assert.ok(r.headers.get("access-control-allow-methods")?.includes(method), method);
+    }
+  });
+});
+
 describe("sessions", () => {
   const protectedRoutes: [string, string][] = [
     ["GET", "/me"],

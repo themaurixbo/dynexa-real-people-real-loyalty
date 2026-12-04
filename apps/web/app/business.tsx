@@ -168,7 +168,7 @@ function Dashboard() {
         </p>
       )}
 
-      <div className="mode-switch" style={{ alignSelf: "flex-start", flexWrap: "wrap" }}>
+      <div className="mode-switch" style={{ alignSelf: "flex-start", flexWrap: "wrap", borderRadius: 20 }}>
         {tabs.map((t) => (
           <button key={t} className={`mode-tab ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>
             {TABS[t]}

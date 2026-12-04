@@ -25,7 +25,9 @@ import { worldRoutes } from "./routes/world.js";
 // default 1MB limit to fit a compressed photo.
 const app = Fastify({ logger: true, bodyLimit: 10 * 1024 * 1024 });
 
-await app.register(cors, { origin: true });
+// The plugin allows only GET/HEAD/POST unless told otherwise, and browsers drop
+// the rest. Identity travels in a header, never in cookies.
+await app.register(cors, { origin: true, methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] });
 
 // Bad input is the caller's mistake (400), not a server fault (500).
 app.setErrorHandler((err, _req, reply) => {
