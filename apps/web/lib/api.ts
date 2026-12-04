@@ -132,6 +132,87 @@ export interface AdminCompany {
   verified: boolean;
 }
 
+export type Currency = "USDC" | "DXA";
+
+export interface SupplierWallet {
+  id: string;
+  address: string;
+  chainId: number;
+  status: "proposed" | "approved" | "revoked";
+  verificationNote: string | null;
+}
+
+export interface Supplier {
+  id: string;
+  name: string;
+  country: string;
+  taxId: string | null;
+  kyb: "unverified" | "verified" | "rejected";
+  kybNote: string | null;
+  wallets: SupplierWallet[];
+}
+
+export interface Invoice {
+  id: string;
+  supplierId: string;
+  supplierName: string;
+  number: string;
+  currency: Currency;
+  amount: string;
+  description: string | null;
+  dueDate: string | null;
+  documentHash: string | null;
+  documentName: string | null;
+  status: "open" | "payment_pending" | "paid" | "canceled";
+}
+
+export interface Payment {
+  id: string;
+  invoiceNumber: string;
+  supplierName: string;
+  currency: Currency;
+  amount: string;
+  toAddress: string;
+  chainId: number;
+  status: string;
+  statusReason: string | null;
+  checks: { code: string; ok: boolean; detail: string }[] | null;
+  expiresAt: string;
+}
+
+export interface Policy {
+  currency: Currency;
+  maxPerPayment: string;
+  dailyLimit: string;
+  autoApproveUpTo: string;
+}
+
+const post = <T = unknown>(path: string, body: object = {}, headers?: Record<string, string>) =>
+  req<T>(path, { method: "POST", body: JSON.stringify(body), headers });
+
+export const b2b = {
+  suppliers: (c: string) => req<Supplier[]>(`/companies/${c}/suppliers`),
+  createSupplier: (c: string, body: { name: string; country: string; taxId?: string }) =>
+    post(`/companies/${c}/suppliers`, body),
+  reviewSupplier: (c: string, s: string, status: "verified" | "rejected", note: string) =>
+    post(`/companies/${c}/suppliers/${s}/review`, { status, note }),
+  addWallet: (c: string, s: string, address: string) =>
+    post(`/companies/${c}/suppliers/${s}/wallets`, { address }),
+  decideWallet: (c: string, s: string, w: string, decision: "approve" | "revoke", note?: string) =>
+    post(`/companies/${c}/suppliers/${s}/wallets/${w}/${decision}`, { note }),
+  invoices: (c: string) => req<Invoice[]>(`/companies/${c}/invoices`),
+  createInvoice: (c: string, body: Record<string, unknown>) => post(`/companies/${c}/invoices`, body),
+  cancelInvoice: (c: string, i: string) => post(`/companies/${c}/invoices/${i}/cancel`),
+  policies: (c: string) => req<Policy[]>(`/companies/${c}/policies`),
+  setPolicy: (c: string, currency: Currency, limits: Omit<Policy, "currency">) =>
+    req(`/companies/${c}/policies/${currency}`, { method: "PUT", body: JSON.stringify(limits) }),
+  payments: (c: string) => req<Payment[]>(`/companies/${c}/payments`),
+  draftPayment: (c: string, invoiceId: string, key: string) =>
+    post<{ id: string; status: string }>(`/companies/${c}/payments`, { invoiceId }, { "idempotency-key": key }),
+  paymentAction: (c: string, p: string, action: "submit" | "approve" | "reject") =>
+    post<{ status: string; reason?: string }>(`/companies/${c}/payments/${p}/${action}`),
+};
+
 export const api = {
   health: () => req<{ ok: boolean; agent: string; escrow: string; giftToken: string | null }>("/health"),
   campaigns: () => req<Campaign[]>("/campaigns"),

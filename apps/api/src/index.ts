@@ -11,6 +11,9 @@ import { campaignRoutes } from "./routes/campaigns.js";
 import { claimRoutes } from "./routes/claims.js";
 import { companyRoutes } from "./routes/companies.js";
 import { meRoutes } from "./routes/me.js";
+import { invoiceRoutes } from "./routes/invoices.js";
+import { paymentRoutes } from "./routes/payments.js";
+import { supplierRoutes } from "./routes/suppliers.js";
 import { businessRoutes } from "./routes/business.js";
 import { dynexaRoutes } from "./routes/dynexa.js";
 import { giftRoutes } from "./routes/gifts.js";
@@ -45,6 +48,9 @@ app.get("/health", async () => ({
 
 await app.register(meRoutes);
 await app.register(companyRoutes);
+await app.register(supplierRoutes);
+await app.register(invoiceRoutes);
+await app.register(paymentRoutes);
 await app.register(campaignRoutes);
 await app.register(claimRoutes);
 await app.register(giftRoutes);

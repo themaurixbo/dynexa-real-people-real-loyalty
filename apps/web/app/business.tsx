@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePrivy } from "@privy-io/react-auth";
 import { api, type Campaign, type Claim, type Company, type Me } from "../lib/api";
 import { AdminPanel, CreateCompany, TeamPanel } from "./company";
+import { InvoicesPanel, PaymentsPanel, SuppliersPanel } from "./payments";
 import { fileToDataUrl } from "../lib/image";
 import { Card, Logo, TxLink } from "./ui";
 import { TrackLoader, type TrackStep } from "./loader";
@@ -40,6 +41,9 @@ const TABS = {
   approvals: "Approvals",
   history: "History",
   pos: "POS",
+  suppliers: "Suppliers",
+  invoices: "Invoices",
+  payments: "Payments",
   team: "Team",
   admin: "DYNEXA admin",
 } as const;
@@ -187,6 +191,9 @@ function Dashboard() {
         {tab === "approvals" && <Approvals company={company} campaigns={mine} onChange={refresh} />}
         {tab === "history" && <History company={company} campaignIds={mineIds} campaigns={mine} />}
         {tab === "pos" && <Pos businessId={company.id} businessName={company.name} />}
+        {tab === "suppliers" && <SuppliersPanel company={company} />}
+        {tab === "invoices" && <InvoicesPanel company={company} onPay={() => setTab("payments")} />}
+        {tab === "payments" && <PaymentsPanel company={company} />}
         {tab === "team" && <TeamPanel company={company} onChange={loadMe} />}
         {tab === "admin" && me.isPlatformAdmin && <AdminPanel onChange={loadMe} />}
       </div>

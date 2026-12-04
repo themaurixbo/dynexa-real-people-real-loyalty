@@ -54,6 +54,21 @@ describe("sessions", () => {
     ["POST", "/transfers/ABC/claim"],
     ["POST", "/gift-transfers"],
     ["POST", "/gift-transfers/ABC/claim"],
+    ["GET", `/companies/${ID}/suppliers`],
+    ["POST", `/companies/${ID}/suppliers`],
+    ["POST", `/companies/${ID}/suppliers/${ID}/review`],
+    ["POST", `/companies/${ID}/suppliers/${ID}/wallets`],
+    ["POST", `/companies/${ID}/suppliers/${ID}/wallets/${ID}/approve`],
+    ["GET", `/companies/${ID}/invoices`],
+    ["POST", `/companies/${ID}/invoices`],
+    ["POST", `/companies/${ID}/invoices/${ID}/cancel`],
+    ["GET", `/companies/${ID}/policies`],
+    ["PUT", `/companies/${ID}/policies/USDC`],
+    ["GET", `/companies/${ID}/payments`],
+    ["POST", `/companies/${ID}/payments`],
+    ["POST", `/companies/${ID}/payments/${ID}/submit`],
+    ["POST", `/companies/${ID}/payments/${ID}/approve`],
+    ["POST", `/companies/${ID}/payments/${ID}/reject`],
   ];
 
   // Valid-shaped input, so a rejection can only be about identity.
@@ -78,7 +93,7 @@ describe("sessions", () => {
 
   test("every private route refuses an anonymous caller", async () => {
     for (const [method, path] of protectedRoutes) {
-      const r = await call(method, path, method === "POST" ? body : undefined);
+      const r = await call(method, path, method === "GET" ? undefined : body);
       assert.equal(r.status, 401, `${method} ${path} -> ${r.status}`);
     }
   });

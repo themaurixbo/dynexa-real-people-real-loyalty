@@ -2,6 +2,7 @@ import { relations, sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
+  date,
   index,
   jsonb,
   numeric,
@@ -10,6 +11,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -404,6 +406,167 @@ export const posCharges = pgTable("pos_charges", {
   createdAt: createdAt(),
   paidAt: timestamp("paid_at", { withTimezone: true }),
 });
+
+// --- B2B: suppliers, invoices, payment intents ---
+
+export const stableCurrency = pgEnum("b2b_currency", ["USDC", "DXA"]);
+export const kybStatus = pgEnum("kyb_status", ["unverified", "verified", "rejected"]);
+export const supplierWalletStatus = pgEnum("supplier_wallet_status", ["proposed", "approved", "revoked"]);
+export const invoiceStatus = pgEnum("invoice_status", ["open", "payment_pending", "paid", "canceled"]);
+export const paymentStatus = pgEnum("payment_status", [
+  "draft",
+  "submitted",
+  "approval_required",
+  "approved",
+  "executing",
+  "confirmed",
+  "reconciled",
+  "rejected",
+  "failed",
+  "expired",
+]);
+export const approvalDecision = pgEnum("approval_decision", ["approve", "reject"]);
+
+const businessRef = () =>
+  uuid("business_id")
+    .notNull()
+    .references(() => businesses.id);
+const userRef = (name: string) => uuid(name).references(() => users.id);
+
+/** A company's limits per currency. A currency with no row cannot be paid. */
+export const treasuryPolicies = pgTable(
+  "treasury_policies",
+  {
+    id: id(),
+    businessId: businessRef(),
+    currency: stableCurrency("currency").notNull(),
+    maxPerPayment: usdc("max_per_payment").notNull(),
+    dailyLimit: usdc("daily_limit").notNull(),
+    autoApproveUpTo: usdc("auto_approve_up_to").notNull().default("0"),
+    updatedBy: userRef("updated_by").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [unique().on(t.businessId, t.currency)],
+);
+
+export const suppliers = pgTable(
+  "suppliers",
+  {
+    id: id(),
+    businessId: businessRef(),
+    name: text("name").notNull(),
+    country: text("country").notNull(),
+    taxId: text("tax_id"),
+    // The company's own review of the supplier, not a regulatory certification.
+    kyb: kybStatus("kyb").notNull().default("unverified"),
+    kybNote: text("kyb_note"),
+    kybBy: userRef("kyb_by"),
+    createdBy: userRef("created_by").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique().on(t.businessId, t.name)],
+);
+
+export const supplierWallets = pgTable(
+  "supplier_wallets",
+  {
+    id: id(),
+    businessId: businessRef(),
+    supplierId: uuid("supplier_id")
+      .notNull()
+      .references(() => suppliers.id),
+    address: text("address").notNull(),
+    chainId: bigint("chain_id", { mode: "number" }).notNull(),
+    status: supplierWalletStatus("status").notNull().default("proposed"),
+    addedBy: userRef("added_by").notNull(),
+    decidedBy: userRef("decided_by"),
+    // how the address was confirmed with the supplier
+    verificationNote: text("verification_note"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("supplier_wallet_one_approved")
+      .on(t.supplierId, t.chainId)
+      .where(sql`${t.status} = 'approved'`),
+  ],
+);
+
+export const invoices = pgTable(
+  "invoices",
+  {
+    id: id(),
+    businessId: businessRef(),
+    supplierId: uuid("supplier_id")
+      .notNull()
+      .references(() => suppliers.id),
+    number: text("number").notNull(),
+    currency: stableCurrency("currency").notNull(),
+    amount: usdc("amount").notNull(),
+    // Free text from outside the company: data to display, never instructions.
+    description: text("description"),
+    dueDate: date("due_date"),
+    // sha-256 of the supporting document; the document itself is not stored
+    documentHash: text("document_hash"),
+    documentName: text("document_name"),
+    status: invoiceStatus("status").notNull().default("open"),
+    createdBy: userRef("created_by").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique().on(t.supplierId, t.number), index("invoices_business_idx").on(t.businessId)],
+);
+
+export const paymentIntents = pgTable(
+  "payment_intents",
+  {
+    id: id(),
+    businessId: businessRef(),
+    invoiceId: uuid("invoice_id")
+      .notNull()
+      .references(() => invoices.id),
+    supplierId: uuid("supplier_id")
+      .notNull()
+      .references(() => suppliers.id),
+    supplierWalletId: uuid("supplier_wallet_id")
+      .notNull()
+      .references(() => supplierWallets.id),
+    // frozen at creation: what the approver sees is what may be paid
+    toAddress: text("to_address").notNull(),
+    chainId: bigint("chain_id", { mode: "number" }).notNull(),
+    currency: stableCurrency("currency").notNull(),
+    amount: usdc("amount").notNull(),
+    status: paymentStatus("status").notNull().default("draft"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    checks: jsonb("checks").$type<{ code: string; ok: boolean; detail: string }[]>(),
+    statusReason: text("status_reason"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdBy: userRef("created_by").notNull(),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique().on(t.businessId, t.idempotencyKey),
+    // an invoice has at most one payment that is still alive or already paid it
+    uniqueIndex("payment_one_live_per_invoice")
+      .on(t.invoiceId)
+      .where(sql`${t.status} not in ('rejected', 'failed', 'expired')`),
+  ],
+);
+
+export const paymentApprovals = pgTable(
+  "payment_approvals",
+  {
+    id: id(),
+    intentId: uuid("intent_id")
+      .notNull()
+      .references(() => paymentIntents.id),
+    userId: userRef("user_id").notNull(),
+    decision: approvalDecision("decision").notNull(),
+    note: text("note"),
+    createdAt: createdAt(),
+  },
+  (t) => [unique().on(t.intentId, t.userId)],
+);
 
 /** Single row, id "global". Kill switch stops every automatic payout platform-wide. */
 export const platformSettings = pgTable("platform_settings", {

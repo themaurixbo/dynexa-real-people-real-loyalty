@@ -173,7 +173,8 @@ async function waitFor(check: () => Promise<unknown>, label: string) {
 
 export async function startStack() {
   // A fresh anvil replays the same tx hashes, so start from empty tables.
-  await sql`truncate audit_events, p2p_transfers, receipts, claims, pos_charges, dynexa_ledger,
+  await sql`truncate payment_approvals, payment_intents, invoices, supplier_wallets, suppliers,
+    treasury_policies, member_invites, audit_events, p2p_transfers, receipts, claims, pos_charges, dynexa_ledger,
     campaigns, wallets, users, businesses, platform_settings cascade`;
 
   privy = createServer((req, res) => {
