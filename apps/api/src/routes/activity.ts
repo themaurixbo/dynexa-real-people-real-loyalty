@@ -1,10 +1,9 @@
 import type { FastifyInstance } from "fastify";
-import { and, desc, eq } from "drizzle-orm";
-import { z } from "zod";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db/client.js";
+import { requireUser } from "../lib/auth.js";
 
 const {
-  wallets,
   claims,
   campaigns,
   giftTokenIssuances,
@@ -37,74 +36,72 @@ export interface ActivityItem {
 /** One combined timeline: rewards won, gifts redeemed, USDC/gifts sent or received by link. */
 export async function activityRoutes(app: FastifyInstance) {
   app.get("/activity", async (req) => {
-    const { address } = z.object({ address: z.string() }).parse(req.query);
+    const { user, wallets } = await requireUser(req);
+    const mine = wallets.length ? wallets : [""];
     const items: ActivityItem[] = [];
 
-    const [wallet] = await db.select().from(wallets).where(eq(wallets.address, address));
+    const paidClaims = await db
+      .select({ claim: claims, campaign: campaigns })
+      .from(claims)
+      .innerJoin(campaigns, eq(claims.campaignId, campaigns.id))
+      .where(and(eq(claims.userId, user.id), eq(claims.status, "paid")))
+      .orderBy(desc(claims.decidedAt));
 
-    if (wallet) {
-      const paidClaims = await db
-        .select({ claim: claims, campaign: campaigns })
-        .from(claims)
-        .innerJoin(campaigns, eq(claims.campaignId, campaigns.id))
-        .where(and(eq(claims.userId, wallet.ownerId), eq(claims.status, "paid")))
-        .orderBy(desc(claims.decidedAt));
-
-      for (const { claim, campaign } of paidClaims) {
-        const at = (claim.decidedAt ?? claim.createdAt).toISOString();
-        if (campaign.rewardMode === "gift") {
-          items.push({ id: claim.id, type: "gift_won", label: `Won: ${campaign.name}`, at });
-        } else {
-          items.push({
-            id: claim.id,
-            type: "usdc_won",
-            label: `Earned ${Number(claim.cashAmountUsdc)} USDC — ${campaign.name}`,
-            amountUsdc: claim.cashAmountUsdc ?? undefined,
-            at,
-          });
-        }
-      }
-
-      const redeemedRows = await db
-        .select({ redemption: redemptions, issuance: giftTokenIssuances })
-        .from(redemptions)
-        .innerJoin(giftTokenIssuances, eq(redemptions.issuanceId, giftTokenIssuances.id))
-        .where(and(eq(giftTokenIssuances.toAddress, address), eq(redemptions.status, "success")));
-
-      for (const { redemption, issuance } of redeemedRows) {
+    for (const { claim, campaign } of paidClaims) {
+      const at = (claim.decidedAt ?? claim.createdAt).toISOString();
+      if (campaign.rewardMode === "dynexa") continue; // listed from the ledger below
+      if (campaign.rewardMode === "gift") {
+        items.push({ id: claim.id, type: "gift_won", label: `Won: ${campaign.name}`, at });
+      } else {
         items.push({
-          id: redemption.id,
-          type: "gift_redeemed",
-          label: `Redeemed gift #${issuance.tokenId}`,
-          at: redemption.createdAt.toISOString(),
+          id: claim.id,
+          type: "usdc_won",
+          label: `Earned ${Number(claim.cashAmountUsdc)} USDC — ${campaign.name}`,
+          amountUsdc: claim.cashAmountUsdc ?? undefined,
+          at,
         });
       }
+    }
 
-      const ledgerRows = await db
-        .select({ entry: dynexaLedger, charge: posCharges, business: businesses })
-        .from(dynexaLedger)
-        .leftJoin(posCharges, eq(dynexaLedger.chargeId, posCharges.id))
-        .leftJoin(businesses, eq(posCharges.businessId, businesses.id))
-        .where(eq(dynexaLedger.userId, wallet.ownerId));
+    const redeemedRows = await db
+      .select({ redemption: redemptions, issuance: giftTokenIssuances })
+      .from(redemptions)
+      .innerJoin(giftTokenIssuances, eq(redemptions.issuanceId, giftTokenIssuances.id))
+      .where(and(inArray(sql`lower(${giftTokenIssuances.toAddress})`, mine), eq(redemptions.status, "success")));
 
-      for (const { entry, business } of ledgerRows) {
-        const isEarn = Number(entry.delta) >= 0;
-        items.push({
-          id: entry.id,
-          type: isEarn ? "dynexa_won" : "dynexa_spent",
-          label: isEarn
-            ? `Earned ${Number(entry.delta)} DYNEXA`
-            : `Spent ${Math.abs(Number(entry.delta))} DYNEXA at ${business?.name ?? "a business"}`,
-          amountDynexa: entry.delta,
-          at: entry.createdAt.toISOString(),
-        });
-      }
+    for (const { redemption, issuance } of redeemedRows) {
+      items.push({
+        id: redemption.id,
+        type: "gift_redeemed",
+        label: `Redeemed gift #${issuance.tokenId}`,
+        at: redemption.createdAt.toISOString(),
+      });
+    }
+
+    const ledgerRows = await db
+      .select({ entry: dynexaLedger, charge: posCharges, business: businesses })
+      .from(dynexaLedger)
+      .leftJoin(posCharges, eq(dynexaLedger.chargeId, posCharges.id))
+      .leftJoin(businesses, eq(posCharges.businessId, businesses.id))
+      .where(eq(dynexaLedger.userId, user.id));
+
+    for (const { entry, business } of ledgerRows) {
+      const isEarn = Number(entry.delta) >= 0;
+      items.push({
+        id: entry.id,
+        type: isEarn ? "dynexa_won" : "dynexa_spent",
+        label: isEarn
+          ? `Earned ${Number(entry.delta)} DYNEXA`
+          : `Spent ${Math.abs(Number(entry.delta))} DYNEXA at ${business?.name ?? "a business"}`,
+        amountDynexa: entry.delta,
+        at: entry.createdAt.toISOString(),
+      });
     }
 
     const sent = await db
       .select()
       .from(p2pTransfers)
-      .where(and(eq(p2pTransfers.fromAddress, address), eq(p2pTransfers.status, "claimed")));
+      .where(and(inArray(sql`lower(${p2pTransfers.fromAddress})`, mine), eq(p2pTransfers.status, "claimed")));
     for (const t of sent) {
       items.push({
         id: t.id,
@@ -120,7 +117,7 @@ export async function activityRoutes(app: FastifyInstance) {
     const received = await db
       .select()
       .from(p2pTransfers)
-      .where(and(eq(p2pTransfers.toAddress, address), eq(p2pTransfers.status, "claimed")));
+      .where(and(inArray(sql`lower(${p2pTransfers.toAddress})`, mine), eq(p2pTransfers.status, "claimed")));
     for (const t of received) {
       items.push({
         id: t.id,

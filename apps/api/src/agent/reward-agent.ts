@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { decodeEventLog, keccak256, toHex } from "viem";
 import { db, schema } from "../db/client.js";
 import { env } from "../lib/env.js";
@@ -9,6 +9,7 @@ import { agentSigner } from "./signer.js";
 import { checkEvidence } from "./verifier.js";
 
 const {
+  businesses,
   campaigns,
   users,
   wallets,
@@ -27,7 +28,8 @@ const {
 
 export interface ClaimRequest {
   campaignId: string;
-  contact: string;
+  /** The signed-in customer — set by the route from a verified session. */
+  userId: string;
   customerAddress?: `0x${string}`;
   evidenceUrl?: string;
   evidenceText?: string;
@@ -60,7 +62,9 @@ export async function runRewardClaim(reqBody: ClaimRequest): Promise<ClaimResult
     throw new Error("invoiceAmountBs is required for this campaign");
   }
 
-  const user = await findOrCreateUser(reqBody.contact, reqBody.customerAddress);
+  const user = await db.query.users.findFirst({ where: eq(users.id, reqBody.userId) });
+  if (!user) throw new Error("user not found");
+  if (campaign.rewardMode !== "dynexa") await payoutWallet(user.id);
   const verification = await getVerification(user.id);
   const nullifierHash = verification
     ? keccak256(toHex(verification.nullifierHash))
@@ -137,11 +141,13 @@ export async function runRewardClaim(reqBody: ClaimRequest): Promise<ClaimResult
       : null;
   const now = new Date();
   const platformActive = !(await isPlatformPaused());
+  const company = await db.query.businesses.findFirst({ where: eq(businesses.id, campaign.businessId) });
 
   const policy = evaluatePolicy({
     rewardMode: campaign.rewardMode,
     platformActive,
-    campaignActive: campaign.status === "active",
+    // a campaign whose company is not (or no longer) verified pays nothing
+    campaignActive: campaign.status === "active" && Boolean(company?.verifiedAt),
     withinDates:
       (!campaign.startsAt || campaign.startsAt <= now) &&
       (!campaign.endsAt || campaign.endsAt >= now),
@@ -361,11 +367,7 @@ export async function payAndRecord(
   user: typeof schema.users.$inferSelect,
   refs: { nullifierHash: `0x${string}`; receiptHash: `0x${string}` },
 ) {
-  const [wallet] = await db
-    .select()
-    .from(wallets)
-    .where(and(eq(wallets.ownerId, user.id), eq(wallets.ownerType, "user")));
-  if (!wallet) throw new Error("user has no wallet");
+  const wallet = await payoutWallet(user.id);
 
   const onchainClaimId = keccak256(toHex(claimId));
   const { txHash } = await agentSigner.payout(campaign.treasuryAddress as `0x${string}`, {
@@ -415,11 +417,7 @@ export async function mintGiftAndRecord(
   if (!env.giftTokenAddress) throw new Error("GIFT_TOKEN_ADDRESS not set");
   if (!campaign.giftTokenId) throw new Error("campaign has no registered gift");
 
-  const [wallet] = await db
-    .select()
-    .from(wallets)
-    .where(and(eq(wallets.ownerId, user.id), eq(wallets.ownerType, "user")));
-  if (!wallet) throw new Error("user has no wallet");
+  const wallet = await payoutWallet(user.id);
 
   const onchainClaimId = keccak256(toHex(claimId));
   const { txHash } = await agentSigner.mintGift(
@@ -484,29 +482,16 @@ function randomCode(): string {
   return Math.random().toString(36).slice(2, 6).toUpperCase() + "-" + Math.random().toString(36).slice(2, 6).toUpperCase();
 }
 
-export async function findOrCreateUser(contact: string, addr?: `0x${string}`) {
-  const existing = await db.query.users.findFirst({
-    where: eq(users.privyUserId, contact),
-  });
-  if (existing) return existing;
-
-  const [user] = await db.insert(users).values({ privyUserId: contact, email: contact }).returning();
-
-  // A wallet address belongs to one user. If the requested address is already
-  // registered (happens in local testing), fall back to a fresh one.
-  let address = addr ?? randomAddress();
-  if (addr) {
-    const [taken] = await db.select().from(wallets).where(eq(wallets.address, addr));
-    if (taken) address = randomAddress();
-  }
-  await db.insert(wallets).values({
-    ownerType: "user",
-    ownerId: user.id,
-    address,
-    chainId: 5042002,
-    provider: addr && address === addr ? "privy" : "generated",
-  });
-  return user;
+/** Rewards only go to a wallet Privy reports as the user's own. */
+async function payoutWallet(userId: string) {
+  const [wallet] = await db
+    .select()
+    .from(wallets)
+    .where(and(eq(wallets.ownerId, userId), eq(wallets.ownerType, "user"), isNotNull(wallets.verifiedAt)))
+    .orderBy(wallets.createdAt)
+    .limit(1);
+  if (!wallet) throw new Error("This account has no verified wallet yet. Sign in again.");
+  return wallet;
 }
 
 /** Real World verification, stored by POST /world/verify. No stub. */
@@ -533,7 +518,3 @@ async function audit(
   await db.insert(auditEvents).values({ actorType, action, subjectType, subjectId, data });
 }
 
-function randomAddress(): `0x${string}` {
-  const hex = Array.from({ length: 40 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
-  return `0x${hex}`;
-}

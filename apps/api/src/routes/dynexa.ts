@@ -3,9 +3,10 @@ import type { FastifyInstance } from "fastify";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "../db/client.js";
+import { assertVerified, requireMember, requireUser, requireWallet } from "../lib/auth.js";
 import { payMessage, signedBy } from "../lib/signatures.js";
 
-const { posCharges, businesses, users, wallets, dynexaLedger } = schema;
+const { posCharges, businesses, users, dynexaLedger } = schema;
 
 /**
  * DYNEXA points: an off-chain loyalty balance (not USDC, no blockchain calls).
@@ -13,16 +14,14 @@ const { posCharges, businesses, users, wallets, dynexaLedger } = schema;
  * business's POS through a one-time "Cobrar" QR charge.
  */
 export async function dynexaRoutes(app: FastifyInstance) {
-  app.get("/dynexa/balance", async (req, reply) => {
-    const { address } = z.object({ address: z.string() }).parse(req.query);
-    const [wallet] = await db.select().from(wallets).where(eq(wallets.address, address));
-    if (!wallet) return { balance: "0" };
-    const [user] = await db.select().from(users).where(eq(users.id, wallet.ownerId));
-    return { balance: user?.dynexaBalance ?? "0" };
+  app.get("/dynexa/balance", async (req) => {
+    const { user } = await requireUser(req);
+    return { balance: user.dynexaBalance };
   });
 
   // POS: "Cobrar" — pick an amount, get a one-time QR the customer scans.
   app.post("/dynexa/charges", async (req, reply) => {
+    await requireUser(req);
     const { businessId, amountDynexa } = z
       .object({
         businessId: z.string().uuid(),
@@ -32,8 +31,8 @@ export async function dynexaRoutes(app: FastifyInstance) {
           .refine((v) => Number(v) > 0, "Amount must be above 0"),
       })
       .parse(req.body);
-    const business = await db.query.businesses.findFirst({ where: eq(businesses.id, businessId) });
-    if (!business) return reply.code(404).send({ error: "business not found" });
+    const { business } = await requireMember(req, businessId);
+    assertVerified(business);
 
     const code = `POS-${randomBytes(4).toString("hex").toUpperCase()}`;
     const [charge] = await db
@@ -66,6 +65,7 @@ export async function dynexaRoutes(app: FastifyInstance) {
         signature: z.string().regex(/^0x[a-fA-F0-9]+$/),
       })
       .parse(req.body);
+    const { user } = await requireWallet(req, address);
     const charge = await db.query.posCharges.findFirst({ where: eq(posCharges.code, code) });
     if (!charge) return reply.code(404).send({ error: "not found" });
     if (charge.status !== "pending") {
@@ -75,33 +75,24 @@ export async function dynexaRoutes(app: FastifyInstance) {
       return reply.code(401).send({ error: "Sign the payment with your own wallet." });
     }
 
-    // The payer is whoever owns the signing wallet — never a contact from the body.
-    const [wallet] = await db
-      .select()
-      .from(wallets)
-      .where(
-        and(sql`lower(${wallets.address}) = ${address.toLowerCase()}`, eq(wallets.ownerType, "user")),
-      );
-    if (!wallet) return reply.code(400).send({ error: "Not enough DYNEXA — you have 0." });
-
     // Claim the charge and debit in one transaction; both updates are conditional,
     // so concurrent requests cannot pay twice or take a balance below zero.
     try {
       await db.transaction(async (tx) => {
         const taken = await tx
           .update(posCharges)
-          .set({ status: "paid", payerUserId: wallet.ownerId, paidAt: new Date() })
+          .set({ status: "paid", payerUserId: user.id, paidAt: new Date() })
           .where(and(eq(posCharges.id, charge.id), eq(posCharges.status, "pending")))
           .returning({ id: posCharges.id });
         if (!taken.length) throw new PayError(409, "This charge was already paid.");
         const debited = await tx
           .update(users)
           .set({ dynexaBalance: sql`${users.dynexaBalance} - ${charge.amountDynexa}::numeric` })
-          .where(and(eq(users.id, wallet.ownerId), gte(users.dynexaBalance, charge.amountDynexa)))
+          .where(and(eq(users.id, user.id), gte(users.dynexaBalance, charge.amountDynexa)))
           .returning({ id: users.id });
         if (!debited.length) throw new PayError(400, "Not enough DYNEXA.");
         await tx.insert(dynexaLedger).values({
-          userId: wallet.ownerId,
+          userId: user.id,
           delta: String(-Number(charge.amountDynexa)),
           reason: "pos_redeem",
           chargeId: charge.id,

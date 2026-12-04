@@ -46,4 +46,19 @@ export const env = {
   privyAppSecret: process.env.PRIVY_APP_SECRET ?? "",
   privyAuthKey: process.env.PRIVY_AUTHORIZATION_KEY ?? "",
   privyPolicyId: process.env.PRIVY_BUSINESS_POLICY_ID ?? "",
+  // Optional: the app's token verification key (Privy dashboard). Without it the
+  // SDK fetches the key from Privy.
+  privyVerificationKey: (process.env.PRIVY_VERIFICATION_KEY ?? "").replace(/\\n/g, "\n"),
+  // Overridable for loopback addresses only (the test harness). Passed to the SDK
+  // explicitly, so a stray value can never send the app secret to another host.
+  privyApiUrl: /^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.PRIVY_API_URL ?? "")
+    ? process.env.PRIVY_API_URL!
+    : "https://auth.privy.io",
+  // People who verify companies and operate the kill switch. Empty = nobody.
+  platformAdmins: (process.env.PLATFORM_ADMIN_EMAILS ?? "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean),
+  // The one network supplier payments may target (Ethereum Sepolia).
+  paymentChainId: Number(process.env.PAYMENT_CHAIN_ID ?? 11155111),
 };

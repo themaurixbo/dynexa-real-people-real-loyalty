@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { api, type Campaign, type Claim } from "../lib/api";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { usePrivy } from "@privy-io/react-auth";
+import { api, type Campaign, type Claim, type Company, type Me } from "../lib/api";
+import { AdminPanel, CreateCompany, TeamPanel } from "./company";
 import { fileToDataUrl } from "../lib/image";
 import { Card, Logo, TxLink } from "./ui";
 import { TrackLoader, type TrackStep } from "./loader";
@@ -13,98 +15,181 @@ const CATEGORY_LABEL: Record<(typeof CATEGORIES)[number], string> = {
   events: "Events",
 };
 
-/** Same slugify the backend uses, so the dashboard can tell which campaigns are "mine". */
-function slugify(name: string) {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+export function BusinessApp() {
+  const { ready, authenticated, login } = usePrivy();
+  if (!ready) return <p style={{ color: "var(--muted)" }}>Loading…</p>;
+  if (!authenticated) {
+    return (
+      <Card style={{ maxWidth: 420 }}>
+        <div style={{ fontWeight: 700, marginBottom: 6 }}>Company sign-in</div>
+        <p style={{ fontSize: 13, color: "var(--muted)", marginBottom: 14, lineHeight: 1.5 }}>
+          Campaigns, point of sale, suppliers and payments belong to your company. Sign in to open it.
+        </p>
+        <button className="btn-primary" onClick={login}>
+          Continue with email or phone
+        </button>
+      </Card>
+    );
+  }
+  return <Dashboard />;
 }
 
-export function BusinessApp() {
-  const [businessName, setBusinessName] = useState("Vacafría");
-  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
-  const [businesses, setBusinesses] = useState<{ id: string; name: string; slug: string }[]>([]);
-  const [killSwitch, setKillSwitchOn] = useState(false);
-  const [tab, setTab] = useState<"campaigns" | "create" | "approvals" | "history" | "pos">("campaigns");
+const TABS = {
+  campaigns: "Campaigns",
+  create: "New campaign",
+  approvals: "Approvals",
+  history: "History",
+  pos: "POS",
+  team: "Team",
+  admin: "DYNEXA admin",
+} as const;
+type Tab = keyof typeof TABS;
 
-  useEffect(() => {
-    const saved = typeof window !== "undefined" ? localStorage.getItem("dynexa_business_name") : null;
-    if (saved) setBusinessName(saved);
+function Dashboard() {
+  const [me, setMe] = useState<Me | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [companyId, setCompanyId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [killSwitch, setKillSwitchOn] = useState(false);
+  const [tab, setTab] = useState<Tab>("campaigns");
+
+  const loadMe = useCallback(async () => {
+    try {
+      setMe(await api.me());
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, []);
+  const refresh = useCallback(() => {
+    api.campaigns().then(setCampaigns).catch(() => {});
+    api.killSwitch().then((r) => setKillSwitchOn(r.paused)).catch(() => {});
   }, []);
   useEffect(() => {
-    if (typeof window !== "undefined") localStorage.setItem("dynexa_business_name", businessName);
-  }, [businessName]);
+    setCompanyId(localStorage.getItem("dynexa_company"));
+    loadMe();
+    refresh();
+  }, [loadMe, refresh]);
 
-  const refresh = () => {
-    api.campaigns().then(setCampaigns);
-    api.businesses().then(setBusinesses);
-    api.killSwitch().then((r) => setKillSwitchOn(r.paused));
-  };
-  useEffect(refresh, []);
+  const company: Company | undefined =
+    me?.companies.find((c) => c.id === companyId) ?? me?.companies[0];
+  const mine = useMemo(() => campaigns.filter((c) => c.businessId === company?.id), [campaigns, company?.id]);
+  const mineIds = useMemo(() => mine.map((c) => c.id), [mine]);
 
-  const mySlug = slugify(businessName);
-  const myBusiness = businesses.find((b) => b.slug === mySlug);
-  // Multi-tenant: only this business's own campaigns, once it exists server-side.
-  const myCampaigns = myBusiness ? campaigns.filter((c) => c.businessId === myBusiness.id) : [];
+  function choose(id: string) {
+    setCompanyId(id);
+    localStorage.setItem("dynexa_company", id);
+  }
 
   async function toggleKillSwitch() {
-    const next = !killSwitch;
-    await api.setKillSwitch(next);
-    setKillSwitchOn(next);
+    try {
+      setKillSwitchOn((await api.setKillSwitch(!killSwitch)).paused);
+    } catch (e) {
+      alert((e as Error).message);
+    }
+  }
+
+  if (!me) {
+    return error ? (
+      <p style={{ color: "#ff8a8a" }}>
+        {error}{" "}
+        <button className="btn-ghost" onClick={loadMe}>
+          Retry
+        </button>
+      </p>
+    ) : (
+      <p style={{ color: "var(--muted)" }}>Loading your companies…</p>
+    );
+  }
+
+  const tabs = (Object.keys(TABS) as Tab[]).filter((t) => t !== "admin" || me.isPlatformAdmin);
+
+  if (!company || adding) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <CreateCompany
+          onCancel={company ? () => setAdding(false) : undefined}
+          onCreated={async (id) => {
+            choose(id);
+            setAdding(false);
+            await loadMe();
+          }}
+        />
+        {me.isPlatformAdmin && <AdminPanel onChange={loadMe} />}
+      </div>
+    );
   }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-        <div className="label">Business</div>
-        <input
+        <div className="label">Company</div>
+        <select
           className="field"
-          style={{ maxWidth: 220 }}
-          value={businessName}
-          onChange={(e) => setBusinessName(e.target.value)}
-        />
-        <button
-          className="btn-ghost"
-          style={{
-            marginLeft: "auto",
-            color: killSwitch ? "#ff8a8a" : "var(--muted)",
-            borderColor: killSwitch ? "rgba(255,138,138,0.4)" : undefined,
-          }}
-          onClick={toggleKillSwitch}
+          style={{ maxWidth: 240 }}
+          value={company.id}
+          onChange={(e) => choose(e.target.value)}
         >
-          {killSwitch ? "⛔ All payouts paused — resume" : "Kill switch: pause all payouts"}
+          {me.companies.map((c) => (
+            <option key={c.id} value={c.id} style={{ background: "#1c1b22" }}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+        <span style={{ fontSize: 12, color: "var(--muted)" }}>
+          {company.role} · {company.verified ? "verified" : "not verified"}
+        </span>
+        <button className="btn-ghost" onClick={() => setAdding(true)}>
+          + New company
         </button>
+        {me.isPlatformAdmin && (
+          <button
+            className="btn-ghost"
+            style={{
+              marginLeft: "auto",
+              color: killSwitch ? "#ff8a8a" : "var(--muted)",
+              borderColor: killSwitch ? "rgba(255,138,138,0.4)" : undefined,
+            }}
+            onClick={toggleKillSwitch}
+          >
+            {killSwitch ? "⛔ All payouts paused — resume" : "Kill switch: pause all payouts"}
+          </button>
+        )}
       </div>
 
+      {!company.verified && (
+        <p style={{ fontSize: 12.5, color: "var(--gold)", lineHeight: 1.5, margin: 0 }}>
+          Waiting for DYNEXA verification. Campaigns, rewards and point of sale unlock afterwards.
+        </p>
+      )}
+
       <div className="mode-switch" style={{ alignSelf: "flex-start", flexWrap: "wrap" }}>
-        {(["campaigns", "create", "approvals", "history", "pos"] as const).map((t) => (
+        {tabs.map((t) => (
           <button key={t} className={`mode-tab ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>
-            {t === "campaigns"
-              ? "Campaigns"
-              : t === "create"
-                ? "New campaign"
-                : t === "approvals"
-                  ? "Approvals"
-                  : t === "history"
-                    ? "History"
-                    : "POS"}
+            {TABS[t]}
           </button>
         ))}
       </div>
 
-      {tab === "campaigns" && <CampaignList campaigns={myCampaigns} onChange={refresh} />}
-      {tab === "create" && (
-        <CreateCampaign
-          businessName={businessName}
-          onCreated={() => {
-            refresh();
-            setTab("campaigns");
-          }}
-        />
-      )}
-      {tab === "approvals" && (
-        <Approvals campaignIds={myCampaigns.map((c) => c.id)} campaigns={myCampaigns} onChange={refresh} />
-      )}
-      {tab === "history" && <History campaignIds={myCampaigns.map((c) => c.id)} campaigns={myCampaigns} />}
-      {tab === "pos" && <Pos businessId={myBusiness?.id} businessName={businessName} />}
+      {/* keyed so switching company never shows the previous one's data */}
+      <div key={company.id}>
+        {tab === "campaigns" && <CampaignList campaigns={mine} onChange={refresh} />}
+        {tab === "create" && (
+          <CreateCampaign
+            company={company}
+            onCreated={() => {
+              refresh();
+              setTab("campaigns");
+            }}
+          />
+        )}
+        {tab === "approvals" && <Approvals company={company} campaigns={mine} onChange={refresh} />}
+        {tab === "history" && <History company={company} campaignIds={mineIds} campaigns={mine} />}
+        {tab === "pos" && <Pos businessId={company.id} businessName={company.name} />}
+        {tab === "team" && <TeamPanel company={company} onChange={loadMe} />}
+        {tab === "admin" && me.isPlatformAdmin && <AdminPanel onChange={loadMe} />}
+      </div>
     </div>
   );
 }
@@ -356,7 +441,7 @@ function Action({
   );
 }
 
-function CreateCampaign({ businessName, onCreated }: { businessName: string; onCreated: () => void }) {
+function CreateCampaign({ company, onCreated }: { company: Company; onCreated: () => void }) {
   const [f, setF] = useState({
     name: "Verified Human Welcome",
     category: "shopping" as (typeof CATEGORIES)[number],
@@ -372,7 +457,7 @@ function CreateCampaign({ businessName, onCreated }: { businessName: string; onC
     requiresApprovalAboveUsdc: "",
     startsAt: "",
     endsAt: "",
-    qualifyCondition: "Buy any product at Vacafría and upload a photo of the receipt.",
+    qualifyCondition: `Buy any product at ${company.name} and upload a photo of the receipt.`,
     giftName: "Helado de Pistacho",
     giftTransferable: false,
   });
@@ -647,7 +732,7 @@ function CreateCampaign({ businessName, onCreated }: { businessName: string; onC
             try {
               await api.createCampaign({
                 ...f,
-                businessName,
+                businessId: company.id,
                 rewardMode: f.percentageReward ? "dynexa" : f.rewardMode,
                 rewardPercentage: f.percentageReward ? Number(f.rewardPercentage) : undefined,
                 maxParticipants: f.maxParticipants ? Number(f.maxParticipants) : undefined,
@@ -672,11 +757,11 @@ function CreateCampaign({ businessName, onCreated }: { businessName: string; onC
 }
 
 function Approvals({
-  campaignIds,
+  company,
   campaigns,
   onChange,
 }: {
-  campaignIds: string[];
+  company: Company;
   campaigns: Campaign[];
   onChange: () => void;
 }) {
@@ -684,8 +769,8 @@ function Approvals({
   const [busyId, setBusyId] = useState<string | null>(null);
 
   useEffect(() => {
-    api.claims({ status: "pending" }).then((rows) => setPending(rows.filter((r) => campaignIds.includes(r.campaignId))));
-  }, [campaignIds]);
+    api.claims(company.id, "pending").then(setPending).catch(() => {});
+  }, [company.id]);
 
   const nameFor = (id: string) => campaigns.find((c) => c.id === id)?.name ?? "Campaign";
 
@@ -734,16 +819,26 @@ function Approvals({
   );
 }
 
-function History({ campaignIds, campaigns }: { campaignIds: string[]; campaigns: Campaign[] }) {
+function History({
+  company,
+  campaignIds,
+  campaigns,
+}: {
+  company: Company;
+  campaignIds: string[];
+  campaigns: Campaign[];
+}) {
   const [rows, setRows] = useState<Claim[]>([]);
 
   useEffect(() => {
-    Promise.all([api.claims({ status: "paid" }), api.claims({ status: "rejected" })]).then(([a, b]) => {
-      const all = [...a, ...b].filter((r) => campaignIds.includes(r.campaignId));
-      all.sort((x, y) => new Date(y.createdAt).getTime() - new Date(x.createdAt).getTime());
-      setRows(all);
-    });
-  }, [campaignIds]);
+    Promise.all([api.claims(company.id, "paid"), api.claims(company.id, "rejected")])
+      .then(([a, b]) => {
+        const all = [...a, ...b].filter((r) => campaignIds.includes(r.campaignId));
+        all.sort((x, y) => new Date(y.createdAt).getTime() - new Date(x.createdAt).getTime());
+        setRows(all);
+      })
+      .catch(() => {});
+  }, [company.id, campaignIds]);
 
   const nameFor = (id: string) => campaigns.find((c) => c.id === id)?.name ?? "Campaign";
 

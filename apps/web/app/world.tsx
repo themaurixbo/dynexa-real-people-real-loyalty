@@ -11,11 +11,9 @@ import { TrackLoader } from "./loader";
  * renders the "Human Verified" state. Verification is one-time.
  */
 export function WorldVerify({
-  contact,
   wallet,
   onVerified,
 }: {
-  contact: string;
   wallet: string;
   onVerified: () => void;
 }) {
@@ -54,7 +52,7 @@ export function WorldVerify({
           onSuccess={async (result) => {
             setChecking(true);
             try {
-              const r = await api.worldVerify(contact, wallet, result);
+              const r = await api.worldVerify(wallet, result);
               if (r.verified) onVerified();
               else setErr(r.error ?? "verification failed");
             } catch (e) {
@@ -86,7 +84,7 @@ export function useWorldStatus(wallet?: string) {
   useEffect(() => {
     if (!wallet) return;
     api
-      .worldStatus(wallet)
+      .worldStatus()
       .then((r) => setVerified(r.verified))
       .catch(() => {});
   }, [wallet]);

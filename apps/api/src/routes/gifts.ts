@@ -1,20 +1,22 @@
 import type { FastifyInstance } from "fastify";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { keccak256, toHex } from "viem";
 import { z } from "zod";
 import { db, schema } from "../db/client.js";
 import { businessAccount, registerGiftCampaign } from "../lib/chain.js";
 import { env } from "../lib/env.js";
-import { findOrCreateUser, mintGiftAndRecord } from "../agent/reward-agent.js";
+import { mintGiftAndRecord } from "../agent/reward-agent.js";
+import { requireUser, requireWallet } from "../lib/auth.js";
 
-const { campaigns, businesses, claims, giftTokenIssuances, wallets, worldVerifications } = schema;
+const { campaigns, businesses, claims, giftTokenIssuances, worldVerifications } = schema;
 
 const WELCOME_NAME = "DYNEXA Welcome";
 
 export async function giftRoutes(app: FastifyInstance) {
-  // Gifts held by a wallet.
+  // Gifts held by the caller's wallets. The codes are bearer secrets.
   app.get("/gifts", async (req) => {
-    const { address } = z.object({ address: z.string() }).parse(req.query);
+    const session = await requireUser(req);
+    if (!session.wallets.length) return [];
     const rows = await db
       .select({
         id: giftTokenIssuances.id,
@@ -24,7 +26,7 @@ export async function giftRoutes(app: FastifyInstance) {
         campaignId: giftTokenIssuances.campaignId,
       })
       .from(giftTokenIssuances)
-      .where(eq(giftTokenIssuances.toAddress, address))
+      .where(inArray(sql`lower(${giftTokenIssuances.toAddress})`, session.wallets))
       .orderBy(desc(giftTokenIssuances.createdAt));
 
     const withNames = await Promise.all(
@@ -38,34 +40,37 @@ export async function giftRoutes(app: FastifyInstance) {
 
   // Grant the one-time welcome gift on first sign-in.
   app.post("/welcome", async (req, reply) => {
-    if (!env.giftTokenAddress) return reply.code(500).send({ error: "GIFT_TOKEN_ADDRESS not set" });
-    const { contact, address } = z
-      .object({ contact: z.string().min(3), address: z.string().regex(/^0x[a-fA-F0-9]{40}$/) })
+    await requireUser(req);
+    const { address } = z
+      .object({ address: z.string().regex(/^0x[a-fA-F0-9]{40}$/) })
       .parse(req.body);
-
-    const user = await findOrCreateUser(contact, address as `0x${string}`);
-    const [wallet] = await db
-      .select()
-      .from(wallets)
-      .where(and(eq(wallets.ownerId, user.id), eq(wallets.ownerType, "user")));
+    const { user } = await requireWallet(req, address);
+    if (!env.giftTokenAddress) return reply.code(500).send({ error: "GIFT_TOKEN_ADDRESS not set" });
 
     const campaign = await ensureWelcomeCampaign();
 
-    const existing = await db.query.claims.findFirst({
-      where: and(eq(claims.campaignId, campaign.id), eq(claims.userId, user.id)),
-    });
-    if (existing) return { alreadyGranted: true };
+    // One welcome gift per person, even if the app asks twice at once.
+    const outcome = await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`welcome:${user.id}`}))`);
+      const existing = await tx.query.claims.findFirst({
+        where: and(eq(claims.campaignId, campaign.id), eq(claims.userId, user.id)),
+      });
+      if (existing) return { alreadyGranted: true as const };
 
-    // The welcome gift unlocks with the first World check, not before.
-    const verified = await db.query.worldVerifications.findFirst({
-      where: eq(worldVerifications.userId, user.id),
-    });
-    if (!verified) return { granted: false, needsVerification: true };
+      // The welcome gift unlocks with the first World check, not before.
+      const verified = await tx.query.worldVerifications.findFirst({
+        where: eq(worldVerifications.userId, user.id),
+      });
+      if (!verified) return { granted: false as const, needsVerification: true as const };
 
-    const [claim] = await db
-      .insert(claims)
-      .values({ campaignId: campaign.id, userId: user.id, status: "pending" })
-      .returning();
+      const [claim] = await tx
+        .insert(claims)
+        .values({ campaignId: campaign.id, userId: user.id, status: "pending" })
+        .returning();
+      return { claim };
+    });
+    if (!("claim" in outcome)) return outcome;
+    const claim = outcome.claim!;
 
     const minted = await mintGiftAndRecord(claim.id, campaign, user, {
       nullifierHash: keccak256(toHex(`welcome:${user.id}`)),

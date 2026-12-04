@@ -16,12 +16,12 @@ import {
 } from "../lib/chain.js";
 import { env } from "../lib/env.js";
 import { agentSigner } from "../agent/signer.js";
-import { findOrCreateUser } from "../agent/reward-agent.js";
+import { assertVerified, MANAGERS, requireMember, requireUser, requireWallet } from "../lib/auth.js";
 
 const { businesses, campaigns, referralLinks } = schema;
 
 const createBody = z.object({
-  businessName: z.string().min(1).default("Vacafría"),
+  businessId: z.string().uuid(),
   name: z.string().min(1),
   category: z.enum(["shopping", "food", "events"]).default("shopping"),
   rewardType: z.enum(["receipt", "selfie", "referral"]).default("receipt"),
@@ -58,15 +58,16 @@ const editBody = z.object({
 
 export async function campaignRoutes(app: FastifyInstance) {
   app.post("/campaigns", async (req, reply) => {
+    await requireUser(req);
     const body = createBody.parse(req.body);
+    const { business } = await requireMember(req, body.businessId, MANAGERS);
+    assertVerified(business);
     if (body.rewardMode === "dynexa" && !body.rewardPercentage) {
       return reply.code(400).send({ error: "rewardPercentage is required for dynexa campaigns" });
     }
     if (body.rewardMode !== "dynexa" && !env.factoryAddress) {
       return reply.code(500).send({ error: "FACTORY_ADDRESS not set" });
     }
-
-    const business = await upsertBusiness(body.businessName);
 
     // dynexa campaigns pay off-chain points, straight from the policy engine —
     // no treasury to deploy, nothing to fund.
@@ -134,11 +135,6 @@ export async function campaignRoutes(app: FastifyInstance) {
     return Promise.all(rows.map(withBalance));
   });
 
-  // Multi-tenancy: which businesses exist, so the dashboard can scope to one.
-  app.get("/businesses", async () => {
-    return db.select().from(businesses).orderBy(desc(businesses.createdAt));
-  });
-
   app.get("/campaigns/:id", async (req, reply) => {
     const { id } = req.params as { id: string };
     const row = await db.query.campaigns.findFirst({ where: eq(campaigns.id, id) });
@@ -151,6 +147,7 @@ export async function campaignRoutes(app: FastifyInstance) {
     const { amountUsdc } = z.object({ amountUsdc: z.string() }).parse(req.body);
     const c = await db.query.campaigns.findFirst({ where: eq(campaigns.id, id) });
     if (!c?.treasuryAddress) return reply.code(404).send({ error: "not found" });
+    assertVerified((await requireMember(req, c.businessId, MANAGERS)).business);
     const txHash = await fundTreasury(c.treasuryAddress as `0x${string}`, usdc(amountUsdc));
     return { txHash, balance: fromUsdc(await treasuryBalance(c.treasuryAddress as `0x${string}`)) };
   });
@@ -160,6 +157,9 @@ export async function campaignRoutes(app: FastifyInstance) {
     const { paused } = z.object({ paused: z.boolean() }).parse(req.body);
     const c = await db.query.campaigns.findFirst({ where: eq(campaigns.id, id) });
     if (!c) return reply.code(404).send({ error: "not found" });
+    const { business } = await requireMember(req, c.businessId, MANAGERS);
+    // pausing is always allowed; switching spending back on is not
+    if (!paused) assertVerified(business);
     // dynexa campaigns have no on-chain treasury — pausing is a plain DB flag.
     const txHash = c.treasuryAddress
       ? await setTreasuryPaused(c.treasuryAddress as `0x${string}`, paused)
@@ -175,6 +175,7 @@ export async function campaignRoutes(app: FastifyInstance) {
     const { id } = req.params as { id: string };
     const c = await db.query.campaigns.findFirst({ where: eq(campaigns.id, id) });
     if (!c) return reply.code(404).send({ error: "not found" });
+    await requireMember(req, c.businessId, MANAGERS);
     const txHash = c.treasuryAddress
       ? await closeTreasury(c.treasuryAddress as `0x${string}`)
       : undefined;
@@ -189,6 +190,8 @@ export async function campaignRoutes(app: FastifyInstance) {
     const body = editBody.parse(req.body);
     const c = await db.query.campaigns.findFirst({ where: eq(campaigns.id, id) });
     if (!c) return reply.code(404).send({ error: "not found" });
+    // Reward rules decide what gets paid, so changing them needs a verified company too.
+    assertVerified((await requireMember(req, c.businessId, MANAGERS)).business);
 
     await db
       .update(campaigns)
@@ -213,13 +216,13 @@ export async function campaignRoutes(app: FastifyInstance) {
   // A customer's shareable referral link for one campaign — same one every time they ask.
   app.post("/campaigns/:id/referral-link", async (req, reply) => {
     const { id } = req.params as { id: string };
-    const { contact, address } = z
-      .object({ contact: z.string().min(3), address: z.string().regex(/^0x[a-fA-F0-9]{40}$/) })
+    const { address } = z
+      .object({ address: z.string().regex(/^0x[a-fA-F0-9]{40}$/) })
       .parse(req.body);
+    const { user } = await requireWallet(req, address);
     const campaign = await db.query.campaigns.findFirst({ where: eq(campaigns.id, id) });
     if (!campaign) return reply.code(404).send({ error: "not found" });
 
-    const user = await findOrCreateUser(contact, address as `0x${string}`);
     const existing = await db.query.referralLinks.findFirst({
       where: and(eq(referralLinks.campaignId, id), eq(referralLinks.referrerUserId, user.id)),
     });
@@ -241,14 +244,6 @@ export async function campaignRoutes(app: FastifyInstance) {
     if (!campaign) return reply.code(404).send({ error: "not found" });
     return { code: link.code, campaignId: campaign.id, campaignName: campaign.name };
   });
-}
-
-async function upsertBusiness(name: string) {
-  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-  const existing = await db.query.businesses.findFirst({ where: eq(businesses.slug, slug) });
-  if (existing) return existing;
-  const [b] = await db.insert(businesses).values({ name, slug }).returning();
-  return b;
 }
 
 async function withBalance(c: typeof schema.campaigns.$inferSelect) {

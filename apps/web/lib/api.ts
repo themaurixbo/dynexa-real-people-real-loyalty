@@ -1,3 +1,5 @@
+import { getAccessToken } from "@privy-io/react-auth";
+
 const BASE =
   process.env.NEXT_PUBLIC_API_URL ??
   (typeof window !== "undefined" && window.location.hostname === "realloyalty.dynexa.us"
@@ -8,10 +10,16 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   // A POST/PATCH with no body but a JSON content-type header is invalid JSON
   // as far as the server's concerned ("") — default to an empty object.
   const needsBody = init?.method && init.method !== "GET" && init.body === undefined;
+  // The API takes identity from this token only.
+  const token = typeof window !== "undefined" ? await getAccessToken().catch(() => null) : null;
   const res = await fetch(`${BASE}${path}`, {
     ...init,
     body: needsBody ? "{}" : init?.body,
-    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+    headers: {
+      "content-type": "application/json",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(init?.headers ?? {}),
+    },
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error ?? `${res.status}`);
@@ -93,17 +101,63 @@ export interface TransferInfo {
   status: "pending" | "claimed" | "canceled";
 }
 
-export interface Business {
+export type Role = "owner" | "admin" | "operator" | "approver";
+
+export interface Company {
   id: string;
   name: string;
   slug: string;
-  walletAddress: string | null;
+  role: Role;
+  verified: boolean;
+  requireSecondPerson: boolean;
+}
+
+export interface Me {
+  userId: string;
+  email: string | null;
+  isPlatformAdmin: boolean;
+  companies: Company[];
+}
+
+export interface Team {
+  members: { userId: string; email: string | null; role: Role }[];
+  invites: { id: string; email: string; role: Role }[];
+}
+
+export interface AdminCompany {
+  id: string;
+  name: string;
+  country: string | null;
+  taxId: string | null;
+  verified: boolean;
 }
 
 export const api = {
   health: () => req<{ ok: boolean; agent: string; escrow: string; giftToken: string | null }>("/health"),
   campaigns: () => req<Campaign[]>("/campaigns"),
-  businesses: () => req<Business[]>("/businesses"),
+  me: () => req<Me>("/me"),
+  createCompany: (body: { name: string; country?: string; taxId?: string }) =>
+    req<{ id: string; name: string }>("/companies", { method: "POST", body: JSON.stringify(body) }),
+  team: (companyId: string) => req<Team>(`/companies/${companyId}/members`),
+  addMember: (companyId: string, email: string, role: Role) =>
+    req<{ status: "added" | "invited" }>(`/companies/${companyId}/members`, {
+      method: "POST",
+      body: JSON.stringify({ email, role }),
+    }),
+  removeMember: (companyId: string, userId: string) =>
+    req(`/companies/${companyId}/members/${userId}`, { method: "DELETE", body: "{}" }),
+  removeInvite: (companyId: string, inviteId: string) =>
+    req(`/companies/${companyId}/invites/${inviteId}`, { method: "DELETE", body: "{}" }),
+  setSecondPerson: (companyId: string, requireSecondPerson: boolean) =>
+    req(`/companies/${companyId}`, { method: "PATCH", body: JSON.stringify({ requireSecondPerson }) }),
+  adminCompanies: () => req<AdminCompany[]>("/admin/companies"),
+  verifyCompany: (companyId: string, verified: boolean) =>
+    req(`/admin/companies/${companyId}/verify`, { method: "POST", body: JSON.stringify({ verified }) }),
+  assignOwner: (companyId: string, email: string) =>
+    req(`/admin/companies/${companyId}/members`, {
+      method: "POST",
+      body: JSON.stringify({ email, role: "owner" }),
+    }),
   createCampaign: (body: Record<string, unknown>) =>
     req<{ campaign: Campaign; treasury: string; txHash: string }>("/campaigns", {
       method: "POST",
@@ -122,21 +176,19 @@ export const api = {
   close: (id: string) => req<{ txHash: string }>(`/campaigns/${id}/close`, { method: "POST" }),
   editCampaign: (id: string, body: Record<string, unknown>) =>
     req<Campaign>(`/campaigns/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
-  referralLink: (campaignId: string, contact: string, address: string) =>
+  referralLink: (campaignId: string, address: string) =>
     req<{ code: string }>(`/campaigns/${campaignId}/referral-link`, {
       method: "POST",
-      body: JSON.stringify({ contact, address }),
+      body: JSON.stringify({ address }),
     }),
   referralLinkInfo: (code: string) =>
     req<{ code: string; campaignId: string; campaignName: string }>(`/referral-links/${code}`),
   claim: (body: Record<string, unknown>) =>
     req<ClaimResult>("/claims", { method: "POST", body: JSON.stringify(body) }),
-  claims: (params?: { campaignId?: string; status?: string }) => {
-    const q = new URLSearchParams();
-    if (params?.campaignId) q.set("campaignId", params.campaignId);
-    if (params?.status) q.set("status", params.status);
-    const qs = q.toString();
-    return req<Claim[]>(`/claims${qs ? `?${qs}` : ""}`);
+  claims: (businessId: string, status?: string) => {
+    const q = new URLSearchParams({ businessId });
+    if (status) q.set("status", status);
+    return req<Claim[]>(`/claims?${q}`);
   },
   approveClaim: (id: string) => req<{ status: string; txHash: string }>(`/claims/${id}/approve`, { method: "POST" }),
   rejectClaim: (id: string, reason?: string) =>
@@ -152,7 +204,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ code }),
     }),
-  gifts: (address: string) =>
+  gifts: () =>
     req<
       {
         id: string;
@@ -163,8 +215,8 @@ export const api = {
         campaignName: string;
         transferable: boolean;
       }[]
-    >(`/gifts?address=${address}`),
-  welcome: (contact: string, address: string) =>
+    >("/gifts"),
+  welcome: (address: string) =>
     req<{
       granted?: boolean;
       alreadyGranted?: boolean;
@@ -172,7 +224,7 @@ export const api = {
       tokenId?: number;
       code?: string;
       txHash?: string;
-    }>("/welcome", { method: "POST", body: JSON.stringify({ contact, address }) }),
+    }>("/welcome", { method: "POST", body: JSON.stringify({ address }) }),
   worldSession: () =>
     req<{
       appId: string;
@@ -186,16 +238,14 @@ export const api = {
         signature: string;
       };
     }>("/world/session"),
-  worldStatus: (address: string) =>
-    req<{ verified: boolean }>(`/world/status?address=${address}`),
-  worldVerify: (contact: string, address: string, proof: unknown) =>
+  worldStatus: () => req<{ verified: boolean }>("/world/status"),
+  worldVerify: (address: string, proof: unknown) =>
     req<{ verified: boolean; error?: string }>("/world/verify", {
       method: "POST",
-      body: JSON.stringify({ contact, address, proof }),
+      body: JSON.stringify({ address, proof }),
     }),
   createTransfer: (body: {
     fromAddress: string;
-    fromContact?: string;
     toContact?: string;
     amountUsdc: string;
     fromTxHash: string;
@@ -207,15 +257,14 @@ export const api = {
       { method: "POST", body: JSON.stringify(body) },
     ),
   getTransfer: (code: string) => req<TransferInfo>(`/transfers/${code}`),
-  claimTransfer: (code: string, address: string, contact?: string) =>
+  claimTransfer: (code: string, address: string) =>
     req<{ status: string; amountUsdc: string; txHash: string }>(`/transfers/${code}/claim`, {
       method: "POST",
-      body: JSON.stringify({ address, contact }),
+      body: JSON.stringify({ address }),
     }),
   createGiftTransfer: (body: {
     issuanceId: string;
     fromAddress: string;
-    fromContact?: string;
     fromTxHash: string;
     signature: string;
     toContact?: string;
@@ -227,13 +276,13 @@ export const api = {
     }),
   getGiftTransfer: (code: string) =>
     req<{ code: string; note?: string; status: string; campaignName: string }>(`/gift-transfers/${code}`),
-  claimGiftTransfer: (code: string, address: string, contact?: string) =>
+  claimGiftTransfer: (code: string, address: string) =>
     req<{ status: string; txHash: string }>(`/gift-transfers/${code}/claim`, {
       method: "POST",
-      body: JSON.stringify({ address, contact }),
+      body: JSON.stringify({ address }),
     }),
-  activity: (address: string) => req<ActivityItem[]>(`/activity?address=${address}`),
-  dynexaBalance: (address: string) => req<{ balance: string }>(`/dynexa/balance?address=${address}`),
+  activity: () => req<ActivityItem[]>("/activity"),
+  dynexaBalance: () => req<{ balance: string }>("/dynexa/balance"),
   createDynexaCharge: (businessId: string, amountDynexa: string) =>
     req<{ code: string; amountDynexa: string; businessName: string }>("/dynexa/charges", {
       method: "POST",

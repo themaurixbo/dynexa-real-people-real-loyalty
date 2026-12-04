@@ -19,11 +19,9 @@ function friendlyChainError(raw: string): string {
 /** Send USDC to a friend by link — they claim it into their own wallet, created on the spot if needed. */
 export function SendModal({
   wallet,
-  contact,
   onClose,
 }: {
   wallet: string;
-  contact: string;
   onClose: () => void;
 }) {
   const { sendTransaction } = useSendTransaction();
@@ -64,7 +62,6 @@ export function SendModal({
       const r = await api.createTransfer({
         signature,
         fromAddress: wallet,
-        fromContact: contact,
         toContact: toContact || undefined,
         amountUsdc: amount,
         fromTxHash: hash,
@@ -209,12 +206,10 @@ export function SendModal({
 export function ClaimGiftCard({
   code,
   wallet,
-  contact,
   onClaimed,
 }: {
   code: string;
   wallet: string;
-  contact: string;
   onClaimed: () => void;
 }) {
   const [info, setInfo] = useState<TransferInfo | null>(null);
@@ -234,7 +229,7 @@ export function ClaimGiftCard({
     setBusy(true);
     setError(null);
     try {
-      const r = await api.claimTransfer(code, wallet, contact);
+      const r = await api.claimTransfer(code, wallet);
       setTxHash(r.txHash);
     } catch (e) {
       setError((e as Error).message);
@@ -305,14 +300,12 @@ export function GiftShareModal({
   issuanceId,
   tokenId,
   wallet,
-  contact,
   onClose,
   onSent,
 }: {
   issuanceId: string;
   tokenId: number;
   wallet: string;
-  contact: string;
   onClose: () => void;
   onSent: () => void;
 }) {
@@ -345,7 +338,6 @@ export function GiftShareModal({
         signature,
         issuanceId,
         fromAddress: wallet,
-        fromContact: contact,
         fromTxHash: hash,
         toContact: toContact || undefined,
       });
@@ -470,12 +462,10 @@ export function GiftShareModal({
 export function ClaimGiftTokenCard({
   code,
   wallet,
-  contact,
   onClaimed,
 }: {
   code: string;
   wallet: string;
-  contact: string;
   onClaimed: () => void;
 }) {
   const [info, setInfo] = useState<{ campaignName: string; note?: string; status: string } | null>(null);
@@ -495,7 +485,7 @@ export function ClaimGiftTokenCard({
     setBusy(true);
     setError(null);
     try {
-      const r = await api.claimGiftTransfer(code, wallet, contact);
+      const r = await api.claimGiftTransfer(code, wallet);
       setTxHash(r.txHash);
     } catch (e) {
       setError((e as Error).message);
@@ -560,12 +550,10 @@ export function ClaimGiftTokenCard({
 export function ReferralModal({
   campaignId,
   wallet,
-  contact,
   onClose,
 }: {
   campaignId: string;
   wallet: string;
-  contact: string;
   onClose: () => void;
 }) {
   const [link, setLink] = useState<string | null>(null);
@@ -574,11 +562,11 @@ export function ReferralModal({
 
   useEffect(() => {
     api
-      .referralLink(campaignId, contact, wallet)
+      .referralLink(campaignId, wallet)
       .then((r) => setLink(`${window.location.origin}/?ref=${r.code}`))
       .catch((e) => setError((e as Error).message))
       .finally(() => setBusy(false));
-  }, [campaignId, contact, wallet]);
+  }, [campaignId, wallet]);
 
   const waLink = link
     ? `https://wa.me/?text=${encodeURIComponent(`Join me on DYNEXA and we both earn a reward 🎁 ${link}`)}`

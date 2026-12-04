@@ -2,12 +2,15 @@ import cors from "@fastify/cors";
 import Fastify from "fastify";
 import { ZodError } from "zod";
 import { env } from "./lib/env.js";
+import { HttpError } from "./lib/errors.js";
 import { transferEscrow } from "./lib/chain.js";
 import { agentSigner } from "./agent/signer.js";
 import { activityRoutes } from "./routes/activity.js";
 import { adminRoutes } from "./routes/admin.js";
 import { campaignRoutes } from "./routes/campaigns.js";
 import { claimRoutes } from "./routes/claims.js";
+import { companyRoutes } from "./routes/companies.js";
+import { meRoutes } from "./routes/me.js";
 import { businessRoutes } from "./routes/business.js";
 import { dynexaRoutes } from "./routes/dynexa.js";
 import { giftRoutes } from "./routes/gifts.js";
@@ -27,6 +30,7 @@ app.setErrorHandler((err, _req, reply) => {
     const error = err.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`).join("; ");
     return reply.code(400).send({ error });
   }
+  if (err instanceof HttpError) return reply.code(err.statusCode).send({ error: err.message });
   return reply.send(err);
 });
 
@@ -39,6 +43,8 @@ app.get("/health", async () => ({
   giftToken: env.giftTokenAddress ?? null,
 }));
 
+await app.register(meRoutes);
+await app.register(companyRoutes);
 await app.register(campaignRoutes);
 await app.register(claimRoutes);
 await app.register(giftRoutes);

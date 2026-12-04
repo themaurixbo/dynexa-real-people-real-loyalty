@@ -221,9 +221,9 @@ function Home({
   const load = useCallback(() => {
     if (!wallet) return;
     usdcBalance(wallet).then(setBalance);
-    api.dynexaBalance(wallet).then((r) => setDynexaBalance(r.balance)).catch(() => {});
-    api.gifts(wallet).then(setGifts).catch(() => {});
-    api.activity(wallet).then(setActivity).catch(() => {});
+    api.dynexaBalance().then((r) => setDynexaBalance(r.balance)).catch(() => {});
+    api.gifts().then(setGifts).catch(() => {});
+    api.activity().then(setActivity).catch(() => {});
     api
       .campaigns()
       .then((c) =>
@@ -235,7 +235,7 @@ function Home({
   const grantWelcome = useCallback(() => {
     if (!wallet || !contact) return;
     api
-      .welcome(contact, wallet)
+      .welcome(wallet)
       .then((r) => {
         if (r.granted) {
           setWelcomeGift({ code: r.code, txHash: r.txHash });
@@ -261,7 +261,6 @@ function Home({
             <ClaimGiftCard
               code={giftCode}
               wallet={wallet}
-              contact={contact}
               onClaimed={() => {
                 onGiftHandled?.();
                 load();
@@ -272,7 +271,6 @@ function Home({
             <ClaimGiftTokenCard
               code={giftTokenCode}
               wallet={wallet}
-              contact={contact}
               onClaimed={() => {
                 onGiftTokenHandled?.();
                 load();
@@ -333,7 +331,6 @@ function Home({
                   Unlocks your welcome GiftToken and every reward after it.
                 </p>
                 <WorldVerify
-                  contact={contact}
                   wallet={wallet}
                   onVerified={() => {
                     setVerified(true);
@@ -426,7 +423,7 @@ function Home({
       )}
 
       {sending && wallet && (
-        <SendModal wallet={wallet} contact={contact} onClose={() => setSending(false)} />
+        <SendModal wallet={wallet} onClose={() => setSending(false)} />
       )}
 
       {(paying || dynexaChargeCode) && wallet && (
@@ -576,7 +573,6 @@ function Home({
         <ReferralModal
           campaignId={referring.id}
           wallet={wallet}
-          contact={contact}
           onClose={() => setReferring(null)}
         />
       )}
@@ -586,7 +582,6 @@ function Home({
           issuanceId={gifting.id}
           tokenId={gifting.tokenId}
           wallet={wallet}
-          contact={contact}
           onClose={() => setGifting(null)}
           onSent={load}
         />
@@ -920,7 +915,6 @@ function ClaimModal({
       setResult(
         await api.claim({
           campaignId: campaign.id,
-          contact,
           customerAddress: wallet,
           evidenceUrl,
           receiptRef: `${contact}-${Date.now()}`,

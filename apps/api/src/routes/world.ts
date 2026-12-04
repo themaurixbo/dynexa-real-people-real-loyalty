@@ -4,9 +4,9 @@ import { z } from "zod";
 import { db, schema } from "../db/client.js";
 import { env } from "../lib/env.js";
 import { createWorldSession, verifyWorldProof } from "../lib/world.js";
-import { findOrCreateUser } from "../agent/reward-agent.js";
+import { requireUser, requireWallet } from "../lib/auth.js";
 
-const { worldVerifications, wallets } = schema;
+const { worldVerifications } = schema;
 
 export async function worldRoutes(app: FastifyInstance) {
   // The widget needs a fresh RP signature scoped to our action.
@@ -23,20 +23,19 @@ export async function worldRoutes(app: FastifyInstance) {
 
   // Verify the proof from the widget and store the nullifier.
   app.post("/world/verify", async (req, reply) => {
-    const { contact, address, proof } = z
+    await requireUser(req);
+    const { address, proof } = z
       .object({
-        contact: z.string().min(3),
         address: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
         proof: z.record(z.string(), z.unknown()),
       })
       .parse(req.body);
+    const { user } = await requireWallet(req, address);
 
     const result = await verifyWorldProof(proof);
     if (!result.ok || !result.nullifierHash) {
       return reply.code(400).send({ verified: false, error: result.error ?? "no nullifier" });
     }
-
-    const user = await findOrCreateUser(contact, address as `0x${string}`);
 
     // one nullifier per action; upsert to this user
     const existing = await db.query.worldVerifications.findFirst({
@@ -45,6 +44,9 @@ export async function worldRoutes(app: FastifyInstance) {
         eq(worldVerifications.nullifierHash, result.nullifierHash),
       ),
     });
+    if (existing && existing.userId !== user.id) {
+      return reply.code(409).send({ verified: false, error: "This person already verified another account." });
+    }
     if (!existing) {
       await db.insert(worldVerifications).values({
         userId: user.id,
@@ -56,13 +58,11 @@ export async function worldRoutes(app: FastifyInstance) {
     return { verified: true };
   });
 
-  // Has this wallet's user completed the World check?
+  // Has the caller completed the World check?
   app.get("/world/status", async (req) => {
-    const { address } = z.object({ address: z.string() }).parse(req.query);
-    const [wallet] = await db.select().from(wallets).where(eq(wallets.address, address));
-    if (!wallet) return { verified: false };
+    const { user } = await requireUser(req);
     const v = await db.query.worldVerifications.findFirst({
-      where: eq(worldVerifications.userId, wallet.ownerId),
+      where: eq(worldVerifications.userId, user.id),
     });
     return { verified: Boolean(v) };
   });

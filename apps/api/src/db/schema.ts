@@ -23,7 +23,7 @@ const id = () => uuid("id").defaultRandom().primaryKey();
 const createdAt = () => timestamp("created_at", { withTimezone: true }).defaultNow().notNull();
 const usdc = (name: string) => numeric(name, { precision: 20, scale: 6 });
 
-export const memberRole = pgEnum("member_role", ["owner", "admin", "operator"]);
+export const memberRole = pgEnum("member_role", ["owner", "admin", "operator", "approver"]);
 export const walletOwner = pgEnum("wallet_owner", ["user", "business", "campaign_agent"]);
 export const campaignStatus = pgEnum("campaign_status", [
   "draft",
@@ -54,12 +54,22 @@ export const businesses = pgTable("businesses", {
   slug: text("slug").notNull().unique(),
   walletAddress: text("wallet_address"),
   privyWalletId: text("privy_wallet_id"),
+  country: text("country"),
+  taxId: text("tax_id"),
+  // Set by a platform admin. Until then the company cannot spend platform funds
+  // or issue DYNEXA points.
+  verifiedAt: timestamp("verified_at", { withTimezone: true }),
+  // Whoever creates a supplier wallet or a payment cannot also approve it.
+  requireSecondPerson: boolean("require_second_person").notNull().default(true),
   createdAt: createdAt(),
 });
 
 export const users = pgTable("users", {
   id: id(),
+  // Legacy key: the contact (email/phone) the account was first created with.
   privyUserId: text("privy_user_id").notNull().unique(),
+  // The Privy DID from a verified access token. Only this proves identity.
+  authId: text("auth_id").unique(),
   email: text("email"),
   // DYNEXA points: an off-chain loyalty balance, separate from real USDC.
   // Earned from percentage-reward campaigns, spent at a POS "Cobrar" charge.
@@ -92,9 +102,27 @@ export const wallets = pgTable(
     address: text("address").notNull(),
     chainId: bigint("chain_id", { mode: "number" }).notNull(),
     provider: text("provider").notNull().default("privy"),
+    // Set when Privy reports the wallet as linked to the signed-in user.
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [unique().on(t.address, t.chainId), index("wallets_owner_idx").on(t.ownerType, t.ownerId)],
+);
+
+/** Membership offered to an email that has not signed in yet. */
+export const memberInvites = pgTable(
+  "member_invites",
+  {
+    id: id(),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id),
+    email: text("email").notNull(),
+    role: memberRole("role").notNull(),
+    invitedBy: uuid("invited_by").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [unique().on(t.businessId, t.email)],
 );
 
 // --- campaigns ---
@@ -389,6 +417,7 @@ export const auditEvents = pgTable(
   "audit_events",
   {
     id: id(),
+    businessId: uuid("business_id"),
     actorType: text("actor_type").notNull(),
     actorId: text("actor_id"),
     action: text("action").notNull(),

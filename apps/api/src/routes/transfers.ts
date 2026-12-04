@@ -1,9 +1,8 @@
 import { randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "../db/client.js";
-import { findOrCreateUser } from "../agent/reward-agent.js";
 import {
   sendUsdc,
   transferEscrow,
@@ -13,10 +12,30 @@ import {
   verifyGiftTransfer,
   verifyUsdcTransfer,
 } from "../lib/chain.js";
+import { requireUser, requireWallet } from "../lib/auth.js";
 import { env } from "../lib/env.js";
 import { depositMessage, signedBy } from "../lib/signatures.js";
 
 const { p2pTransfers, giftTokenIssuances, users, wallets } = schema;
+
+/** A signed-in account behind this email or phone, with a wallet Privy vouches for. */
+async function verifiedRecipient(contact: string) {
+  const key = contact.trim().toLowerCase();
+  const [row] = await db
+    .select({ user: users, wallet: wallets })
+    .from(users)
+    .innerJoin(wallets, and(eq(wallets.ownerId, users.id), eq(wallets.ownerType, "user")))
+    .where(
+      and(
+        isNotNull(users.authId),
+        isNotNull(wallets.verifiedAt),
+        or(sql`lower(${users.email}) = ${key}`, sql`lower(${users.privyUserId}) = ${key}`),
+      ),
+    )
+    .orderBy(wallets.createdAt)
+    .limit(1);
+  return row;
+}
 
 function genCode() {
   return randomBytes(5).toString("hex").toUpperCase();
@@ -60,10 +79,10 @@ async function payOutOnce(id: string, pay: () => Promise<`0x${string}`>) {
  */
 export async function transferRoutes(app: FastifyInstance) {
   app.post("/transfers", async (req, reply) => {
+    await requireUser(req);
     const body = z
       .object({
         fromAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
-        fromContact: z.string().optional(),
         toContact: z.string().optional(),
         amountUsdc: z.string().regex(/^\d{1,7}(\.\d{1,6})?$/),
         fromTxHash: z.string().regex(/^0x[a-fA-F0-9]{64}$/),
@@ -71,6 +90,8 @@ export async function transferRoutes(app: FastifyInstance) {
         note: z.string().max(140).optional(),
       })
       .parse(req.body);
+
+    const { user: sender } = await requireWallet(req, body.fromAddress);
 
     const proof = depositMessage(body.fromTxHash, body.toContact);
     if (!(await signedBy(body.fromAddress, proof, body.signature))) {
@@ -97,17 +118,13 @@ export async function transferRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: "Could not verify that USDC transfer on Arc." });
     }
 
-    const fromUser = body.fromContact
-      ? await findOrCreateUser(body.fromContact, body.fromAddress as `0x${string}`)
-      : undefined;
-
     const code = genCode();
     const [row] = await db
       .insert(p2pTransfers)
       .values({
         code,
         kind: "usdc",
-        fromUserId: fromUser?.id,
+        fromUserId: sender.id,
         fromAddress: body.fromAddress,
         toContact: body.toContact,
         amountUsdc: body.amountUsdc,
@@ -120,22 +137,15 @@ export async function transferRoutes(app: FastifyInstance) {
 
     // Direct send: if the contact already has a real Privy wallet, deliver right away.
     if (body.toContact) {
-      const toUser = await db.query.users.findFirst({ where: eq(users.privyUserId, body.toContact) });
-      if (toUser) {
-        const [w] = await db
-          .select()
-          .from(wallets)
-          .where(
-            and(eq(wallets.ownerId, toUser.id), eq(wallets.ownerType, "user"), eq(wallets.provider, "privy")),
-          );
-        if (w) {
-          const txHash = await payOutOnce(row.id, () => sendUsdc(w.address as `0x${string}`, amount));
-          await db
-            .update(p2pTransfers)
-            .set({ toAddress: w.address, toUserId: toUser.id, toTxHash: txHash })
-            .where(eq(p2pTransfers.id, row.id));
-          return { code, amountUsdc: body.amountUsdc, autoDelivered: { toAddress: w.address, txHash: txHash! } };
-        }
+      const recipient = await verifiedRecipient(body.toContact);
+      if (recipient) {
+        const { user: toUser, wallet: w } = recipient;
+        const txHash = await payOutOnce(row.id, () => sendUsdc(w.address as `0x${string}`, amount));
+        await db
+          .update(p2pTransfers)
+          .set({ toAddress: w.address, toUserId: toUser.id, toTxHash: txHash })
+          .where(eq(p2pTransfers.id, row.id));
+        return { code, amountUsdc: body.amountUsdc, autoDelivered: { toAddress: w.address, txHash: txHash! } };
       }
     }
 
@@ -152,13 +162,14 @@ export async function transferRoutes(app: FastifyInstance) {
   });
 
   app.post("/transfers/:code/claim", async (req, reply) => {
+    await requireUser(req);
     const { code } = req.params as { code: string };
     const body = z
       .object({
         address: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
-        contact: z.string().optional(),
       })
       .parse(req.body);
+    const { user: toUser } = await requireWallet(req, body.address);
 
     const t = await db.query.p2pTransfers.findFirst({
       where: eq(p2pTransfers.code, code.toUpperCase()),
@@ -173,16 +184,12 @@ export async function transferRoutes(app: FastifyInstance) {
     const amount = usdc(t.amountUsdc);
     const txHash = await payOutOnce(t.id, () => sendUsdc(body.address as `0x${string}`, amount));
     if (!txHash) return reply.code(409).send({ error: "This gift link was already claimed." });
-    const toUser = body.contact
-      ? await findOrCreateUser(body.contact, body.address as `0x${string}`)
-      : undefined;
-
     await db
       .update(p2pTransfers)
       .set({
         status: "claimed",
         toAddress: body.address,
-        toUserId: toUser?.id,
+        toUserId: toUser.id,
         toTxHash: txHash,
         claimedAt: new Date(),
       })
@@ -194,18 +201,20 @@ export async function transferRoutes(app: FastifyInstance) {
   // --- gift-token version: same link + claim pattern, moves an ERC-1155 instead of USDC ---
 
   app.post("/gift-transfers", async (req, reply) => {
+    await requireUser(req);
     if (!env.giftTokenAddress) return reply.code(500).send({ error: "GIFT_TOKEN_ADDRESS not set" });
     const body = z
       .object({
         issuanceId: z.string().uuid(),
         fromAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
-        fromContact: z.string().optional(),
         fromTxHash: z.string().regex(/^0x[a-fA-F0-9]{64}$/),
         signature,
         toContact: z.string().optional(),
         note: z.string().max(140).optional(),
       })
       .parse(req.body);
+
+    const { user: sender } = await requireWallet(req, body.fromAddress);
 
     const proof = depositMessage(body.fromTxHash, body.toContact);
     if (!(await signedBy(body.fromAddress, proof, body.signature))) {
@@ -239,17 +248,13 @@ export async function transferRoutes(app: FastifyInstance) {
     });
     if (!ok) return reply.code(400).send({ error: "Could not verify that transfer on Arc." });
 
-    const fromUser = body.fromContact
-      ? await findOrCreateUser(body.fromContact, body.fromAddress as `0x${string}`)
-      : undefined;
-
     const code = genCode();
     const [row] = await db
       .insert(p2pTransfers)
       .values({
         code,
         kind: "gift",
-        fromUserId: fromUser?.id,
+        fromUserId: sender.id,
         fromAddress: body.fromAddress,
         toContact: body.toContact,
         giftTokenId: issuance.tokenId,
@@ -268,29 +273,22 @@ export async function transferRoutes(app: FastifyInstance) {
 
     // Direct send: if the contact already has a real Privy wallet, deliver right away.
     if (body.toContact) {
-      const toUser = await db.query.users.findFirst({ where: eq(users.privyUserId, body.toContact) });
-      if (toUser) {
-        const [w] = await db
-          .select()
-          .from(wallets)
-          .where(
-            and(eq(wallets.ownerId, toUser.id), eq(wallets.ownerType, "user"), eq(wallets.provider, "privy")),
-          );
-        if (w) {
-          const giftToken = env.giftTokenAddress;
-          const txHash = await payOutOnce(row.id, () =>
-            transferGiftFromEscrow(giftToken, BigInt(issuance.tokenId), w.address as `0x${string}`),
-          );
-          await db
-            .update(giftTokenIssuances)
-            .set({ toAddress: w.address })
-            .where(eq(giftTokenIssuances.id, issuance.id));
-          await db
-            .update(p2pTransfers)
-            .set({ toAddress: w.address, toUserId: toUser.id, toTxHash: txHash })
-            .where(eq(p2pTransfers.id, row.id));
-          return { code, autoDelivered: { toAddress: w.address, txHash: txHash! } };
-        }
+      const recipient = await verifiedRecipient(body.toContact);
+      if (recipient) {
+        const { user: toUser, wallet: w } = recipient;
+        const giftToken = env.giftTokenAddress;
+        const txHash = await payOutOnce(row.id, () =>
+          transferGiftFromEscrow(giftToken, BigInt(issuance.tokenId), w.address as `0x${string}`),
+        );
+        await db
+          .update(giftTokenIssuances)
+          .set({ toAddress: w.address })
+          .where(eq(giftTokenIssuances.id, issuance.id));
+        await db
+          .update(p2pTransfers)
+          .set({ toAddress: w.address, toUserId: toUser.id, toTxHash: txHash })
+          .where(eq(p2pTransfers.id, row.id));
+        return { code, autoDelivered: { toAddress: w.address, txHash: txHash! } };
       }
     }
 
@@ -318,14 +316,15 @@ export async function transferRoutes(app: FastifyInstance) {
   });
 
   app.post("/gift-transfers/:code/claim", async (req, reply) => {
+    await requireUser(req);
     if (!env.giftTokenAddress) return reply.code(500).send({ error: "GIFT_TOKEN_ADDRESS not set" });
     const { code } = req.params as { code: string };
     const body = z
       .object({
         address: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
-        contact: z.string().optional(),
       })
       .parse(req.body);
+    const { user: toUser } = await requireWallet(req, body.address);
 
     const t = await db.query.p2pTransfers.findFirst({
       where: eq(p2pTransfers.code, code.toUpperCase()),
@@ -343,10 +342,6 @@ export async function transferRoutes(app: FastifyInstance) {
       transferGiftFromEscrow(giftToken, tokenId, body.address as `0x${string}`),
     );
     if (!txHash) return reply.code(409).send({ error: "This gift link was already claimed." });
-    const toUser = body.contact
-      ? await findOrCreateUser(body.contact, body.address as `0x${string}`)
-      : undefined;
-
     if (t.giftIssuanceId) {
       await db
         .update(giftTokenIssuances)
@@ -358,7 +353,7 @@ export async function transferRoutes(app: FastifyInstance) {
       .set({
         status: "claimed",
         toAddress: body.address,
-        toUserId: toUser?.id,
+        toUserId: toUser.id,
         toTxHash: txHash,
         claimedAt: new Date(),
       })
