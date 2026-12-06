@@ -41,12 +41,31 @@ swaps through the Universal Router.
 The shortfall against 500 is the 0.30% fee plus price impact on a shallow pool.
 These are fork results: there is no pool address or transaction hash to show yet.
 
+## Scripts for the live run
+
+`packages/contracts/script/Sepolia.s.sol`, driven by `script/sepolia.sh`:
+
+```
+script/sepolia.sh deploy   # DXA + test stablecoin, v4 pool, full-range liquidity
+script/sepolia.sh swap     # on-chain quote, then one swap with a 1% minimum
+```
+
+The test stablecoin (`TestUSD`, "tUSD") has no value, is owner-mintable and is not
+USDC. The wallet is a throwaway Sepolia key in an ignored local file.
+
+Dec 5 rehearsal on a local fork (chain id 31337, nothing public): the same scripts
+deployed, opened the pool and swapped 5,000 DXA for 474.602106 tUSD (minimum
+469.856084). One bug found there: the starting price overflowed when the
+18-decimal token was token1 (`a1 << 192`); fixed with `Math.mulDiv`.
+
+Live run: **not done yet** (the wallet has no Sepolia ETH). Addresses and hashes
+will be listed here only after they exist on chain.
+
 ## Open
 
-- Fund a designated Sepolia wallet, deploy, create the pool, run a real swap.
 - Trading API key (server side only). Not confirmed in the docs: whether the API
   routes a newly created testnet v4 pool. This must be tested early.
-- Fork swap uses the original router; the API builds calldata for 2.1.2.
+- The scripts use the original Universal Router; the API builds calldata for 2.1.2.
 - Quote expiry, price-deviation limit, allowance minimization, duplicate-request
   guard and circuit breaker in the API.
 - `FEEDBACK.md` is written once the API has actually been used.
