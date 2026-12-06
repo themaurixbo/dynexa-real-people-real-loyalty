@@ -1,0 +1,66 @@
+{
+  "chainId": 11155111,
+  "dxa": "0x2eb375527e9a4b7f503e7c28600f2e40a2e0fc50",
+  "testUsd": "0xd915e4de0cd4c2d1b29cbd3fe015e60ae2a2181c",
+  "txs": [
+    {
+      "function": "DXAToken",
+      "hash": "0xa55eb5e568dcac3fd70d84301b5aca323d53a10ae5f7dbd8dbddad5ef726faea"
+    },
+    {
+      "function": "TestUSD",
+      "hash": "0x9497f0a2b29893b6eda6ac8dbffb4bd4240822c4b427544c61368cf72ffafc02"
+    },
+    {
+      "function": "issue(address,uint256,bytes32)",
+      "hash": "0xc0e328b636e93ebfa95907ea8903cf0beb12325d2ce134c1dd7b060eb3b2ca96"
+    },
+    {
+      "function": "mint(address,uint256)",
+      "hash": "0x0171050e867249b722d106214a876e7a224bf656ec20cc8daff262b76736bdc4"
+    },
+    {
+      "function": "initializePool((address,address,uint24,int24,address),uint160)",
+      "hash": "0xe3cf36ba28fdb1953186b81f0009749594edb684c33373b64af5097bb257b54f"
+    },
+    {
+      "function": "approve(address,uint256)",
+      "hash": "0x9defd81388936b3fdab8a239540e6cd9ef747c243a96c508ddf45f9f18dbfbc8"
+    },
+    {
+      "function": "approve(address,address,uint160,uint48)",
+      "hash": "0x60fe099c1f4d86ba321ff4dbdf6c9f7759b09e227fff24abac9e0bf817b5d2c4"
+    },
+    {
+      "function": "approve(address,uint256)",
+      "hash": "0x8bee4ae696bfa45c1c148626f5e6b4ac91d9776d1d972850d54228ff6c5b802e"
+    },
+    {
+      "function": "approve(address,address,uint160,uint48)",
+      "hash": "0x544b25dcc54f0bcb20c05514407e6a3cef9fa962d7c6b80c4bc9c382c01cdfae"
+    },
+    {
+      "function": "modifyLiquidities(bytes,uint256)",
+      "hash": "0xe78e693ec7992f9c2b3eee3e35f1b2150276daafa662920f19b2b08553ad89c6"
+    }
+  ],
+  "swap": {
+    "amountInDxaWei": "5000000000000000000000",
+    "quotedOutTusd": "474602106",
+    "minimumOutTusd": "469856084",
+    "txs": [
+      {
+        "function": "approve(address,uint256)",
+        "hash": "0x9f658873ce315ff1c169eece274f8b93d1d1642ad568cf19da92d75eeec78b1c"
+      },
+      {
+        "function": "approve(address,address,uint160,uint48)",
+        "hash": "0xb7286d0cfa618369688b56aab0823bdb756797db28d6d4208cd0f9e4cd9847ba"
+      },
+      {
+        "function": "execute(bytes,bytes[],uint256)",
+        "hash": "0xfbcf54b9cbd95f6444f5337b43ea5cfffd20f266f4eb2080fcd241cbd2b084a3"
+      }
+    ]
+  }
+}

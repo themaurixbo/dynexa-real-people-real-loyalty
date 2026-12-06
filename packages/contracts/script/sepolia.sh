@@ -16,7 +16,7 @@ CHAIN=$(cast chain-id --rpc-url "$RPC")
 
 case "${1:-}" in
 deploy)
-  forge script script/Sepolia.s.sol:Deploy --rpc-url "$RPC" --broadcast --slow -vv
+  forge script script/Sepolia.s.sol:Deploy --rpc-url "$RPC" --broadcast --slow --gas-estimate-multiplier 800 -vv
   python3 - "$CHAIN" "$OUT" <<'PY'
 import json, sys
 chain, out = sys.argv[1], sys.argv[2]
@@ -43,7 +43,7 @@ swap)
   MIN=$(python3 -c "print($QUOTE * 99 // 100)")
   echo "quoted $QUOTE  minimum $MIN (tUSD, 6 decimals)"
   export DXA_ADDRESS TUSD_ADDRESS SWAP_DXA_WEI=$AMOUNT SWAP_MIN_OUT=$MIN
-  forge script script/Sepolia.s.sol:Swap --rpc-url "$RPC" --broadcast --slow -vv
+  forge script script/Sepolia.s.sol:Swap --rpc-url "$RPC" --broadcast --slow --gas-estimate-multiplier 800 -vv
   python3 - "$CHAIN" "$OUT" "$QUOTE" "$MIN" "$AMOUNT" <<'PY'
 import json, sys
 chain, out, quote, mn, amt = sys.argv[1:]

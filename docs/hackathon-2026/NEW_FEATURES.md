@@ -11,5 +11,8 @@ Everything here was added after baseline `5501852`.
 | Dec 4 | Verified sign-in, company accounts with roles, platform verification of companies, append-only audit log | `apps/api`, `apps/web` | access-control tests |
 | Dec 4 | Suppliers with review and second-person wallet approval; invoices with document fingerprint; per-currency limits; idempotent payment intents up to `approved` | `apps/api`, `apps/web` | policy and API tests; screens checked locally against the test API with a test token |
 | Dec 4 | Fix: browsers could not send PUT, PATCH or DELETE (editing a campaign failed cross-origin) | `apps/api` | preflight test |
+| Dec 5 | Verifier refuses internal addresses; claims rate-limited | `apps/api` | 3 tests |
+| Dec 5 | DXA, test stablecoin, Uniswap v4 pool and one swap on Ethereum Sepolia | `packages/contracts` | chain receipts, see TRANSACTIONS.md |
 
-Not deployed: nothing above is live.
+Live since Dec 4: the API and web changes (the hackathon branch is deployed at
+realloyalty.dynexa.us). Contracts are on Sepolia only, with test tokens.

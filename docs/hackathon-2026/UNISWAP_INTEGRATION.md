@@ -1,6 +1,6 @@
 # Uniswap integration
 
-Status: **feasibility proven on a local fork. Nothing is deployed or live.**
+Status: **pool and one swap executed on Ethereum Sepolia (test tokens). The Trading API has not been used.**
 
 ## Network
 
@@ -39,7 +39,7 @@ swaps through the Universal Router.
 | Minimum above quote | reverts, balance unchanged |
 
 The shortfall against 500 is the 0.30% fee plus price impact on a shallow pool.
-These are fork results: there is no pool address or transaction hash to show yet.
+These are fork results; the live Sepolia result is below and in TRANSACTIONS.md.
 
 ## Scripts for the live run
 
@@ -58,8 +58,11 @@ deployed, opened the pool and swapped 5,000 DXA for 474.602106 tUSD (minimum
 469.856084). One bug found there: the starting price overflowed when the
 18-decimal token was token1 (`a1 << 192`); fixed with `Math.mulDiv`.
 
-Live run: **not done yet** (the wallet has no Sepolia ETH). Addresses and hashes
-will be listed here only after they exist on chain.
+Live run on Sepolia, Dec 5: done. Pool created and one swap executed through the
+Universal Router with a minimum-output guard: 5,000 DXA in, 474.602106 tUSD out,
+equal to the V4Quoter quote. Addresses and transaction links are in
+[TRANSACTIONS.md](TRANSACTIONS.md). Two earlier deployment attempts failed for
+gas (also listed there).
 
 ## Open
 
