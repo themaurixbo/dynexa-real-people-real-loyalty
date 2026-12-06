@@ -9,7 +9,9 @@ What was hard, in the order we hit it:
 
 1. **Silent no-op on an existing pool.** `initializePool` returns
    `type(int24).max` instead of reverting when the pool exists, so a leftover pool
-   at a different price quietly wins. We had to assert on the return value.
+   at a different price would quietly win. We guard against it in the fork test by
+   asserting on the return value; the live run created a fresh pool, so we did not
+   hit it on Sepolia.
 2. **Price math across different decimals.** Computing `sqrtPriceX96` as
    `sqrt((amount1 << 192) / amount0)` overflows `uint256` when token1 is the
    18-decimal token and token0 is a 6-decimal one. Our rehearsal passed with the
@@ -17,8 +19,9 @@ What was hard, in the order we hit it:
    `MaximumAmountExceeded` revert. A worked example with mixed decimals, using
    `mulDiv`, would have saved time.
 3. **Two-step approvals.** ERC-20 approve to Permit2, then Permit2 approve to each
-   spender (PositionManager, Universal Router). It is documented, but the error
-   when one is missing does not point at it.
+   spender (PositionManager, Universal Router). It is documented and worked once
+   we scripted it, but it is five extra transactions for one pool and one swap.
+   (We did not test what error a missing allowance gives.)
 4. **Action byte codes.** MINT_POSITION, SETTLE_PAIR, SWAP_EXACT_IN_SINGLE,
    SETTLE_ALL and TAKE_ALL are hand-encoded bytes. A Solidity library of named
    constants and encoders in the periphery repo would remove a class of mistakes.
