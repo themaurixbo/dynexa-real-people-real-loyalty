@@ -224,7 +224,7 @@ export function DynexaPayModal({
                 Paid successfully — {Number(paidAmount)} DYNEXA
               </div>
               <button className="btn-primary" style={{ width: "100%", marginTop: 12 }} onClick={onClose}>
-                Ver saldo
+                View balance
               </button>
             </div>
           )}

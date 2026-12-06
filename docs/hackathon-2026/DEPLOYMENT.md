@@ -1,6 +1,6 @@
 # Deploying the hackathon branch
 
-Status: **not deployed.** The live site runs baseline `5501852`.
+Status: **deployed on Dec 4, 2026** (migrations 0008 to 0010, API and web together). On Dec 6 the web build was redeployed with the point-of-sale screens translated to English. Steps below are kept as the release record.
 
 This release changes who may call the API, so the API and the web app must ship
 together.

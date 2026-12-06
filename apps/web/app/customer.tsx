@@ -383,7 +383,7 @@ function Home({
                     }}
                     onClick={() => setPaying(true)}
                   >
-                    <PayIcon size={14} /> PAGAR
+                    <PayIcon size={14} /> PAY
                   </button>
                   <button
                     className="btn-ghost"

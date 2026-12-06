@@ -579,12 +579,12 @@ function CreateCampaign({ company, onCreated }: { company: Company; onCreated: (
             checked={f.percentageReward}
             onChange={(e) => set("percentageReward", e.target.checked)}
           />
-          Recompensa porcentual — paga un % de la factura en DYNEXA en vez de un monto fijo
+          Percentage reward: pays a % of the invoice in DYNEXA instead of a fixed amount
         </label>
 
         {f.percentageReward ? (
           <Row>
-            <Field label="Porcentaje de la factura que se premia">
+            <Field label="Share of the invoice that is rewarded (%)">
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <input
                   className="field"
@@ -911,7 +911,7 @@ function Pos({ businessId, businessName }: { businessId?: string; businessName: 
           className={`mode-tab ${mode === "charge" ? "active" : ""}`}
           onClick={() => setMode("charge")}
         >
-          Cobrar
+          Charge
         </button>
       </div>
       {mode === "redeem" ? <PosRedeem /> : <PosCharge businessId={businessId} businessName={businessName} />}
@@ -1022,14 +1022,14 @@ function PosCharge({ businessId, businessName }: { businessId?: string; business
     return (
       <div style={{ textAlign: "center" }}>
         <div className="label" style={{ marginBottom: 10 }}>
-          Cobrando {Number(charge.amountDynexa)} DYNEXA — {businessName}
+          Charging {Number(charge.amountDynexa)} DYNEXA — {businessName}
         </div>
         {status === "paid" ? (
           <>
             <div style={{ fontSize: 32 }}>✅</div>
-            <div style={{ fontWeight: 700, margin: "6px 0" }}>Cobrado</div>
+            <div style={{ fontWeight: 700, margin: "6px 0" }}>Charged</div>
             <p style={{ fontSize: 13, color: "var(--muted)" }}>
-              {Number(charge.amountDynexa)} DYNEXA recibidos.
+              {Number(charge.amountDynexa)} DYNEXA received.
             </p>
           </>
         ) : (
@@ -1046,7 +1046,7 @@ function PosCharge({ businessId, businessName }: { businessId?: string; business
             >
               <img
                 src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=0&ecc=H&data=${encodeURIComponent(qrPayload)}`}
-                alt="QR de cobro"
+                alt="Charge QR"
                 width={220}
                 height={220}
                 style={{ display: "block" }}
@@ -1073,7 +1073,7 @@ function PosCharge({ businessId, businessName }: { businessId?: string; business
               </div>
             </div>
             <p style={{ fontSize: 12, color: "var(--muted)", marginTop: 10 }}>
-              Esperando a que el cliente escanee y confirme…
+              Waiting for the customer to scan and confirm…
             </p>
           </>
         )}
@@ -1085,7 +1085,7 @@ function PosCharge({ businessId, businessName }: { businessId?: string; business
             setStatus("pending");
           }}
         >
-          {status === "paid" ? "Nuevo cobro" : "Cancelar"}
+          {status === "paid" ? "New charge" : "Cancel"}
         </button>
       </div>
     );
@@ -1093,9 +1093,9 @@ function PosCharge({ businessId, businessName }: { businessId?: string; business
 
   return (
     <>
-      {busy && <TrackLoader steps={[{ brand: "DYNEXA", label: "Generando el código de cobro" }]} />}
+      {busy && <TrackLoader steps={[{ brand: "DYNEXA", label: "Generating the charge code" }]} />}
       <div className="label" style={{ marginBottom: 6 }}>
-        Cobrar en DYNEXA
+        Charge in DYNEXA
       </div>
       <input
         className="field"
@@ -1104,11 +1104,11 @@ function PosCharge({ businessId, businessName }: { businessId?: string; business
         step="0.5"
         value={amount}
         onChange={(e) => setAmount(e.target.value)}
-        placeholder="Monto en DYNEXA"
+        placeholder="Amount in DYNEXA"
       />
       {error && <p style={{ color: "#ff8a8a", fontSize: 12, marginTop: 8 }}>{error}</p>}
       <button className="btn-primary" style={{ marginTop: 12 }} disabled={busy || !amount} onClick={generate}>
-        {busy ? "Generando…" : "Generar QR de cobro"}
+        {busy ? "Generating…" : "Generate charge QR"}
       </button>
     </>
   );
