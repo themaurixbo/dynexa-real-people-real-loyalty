@@ -29,18 +29,26 @@ q = json.load(open(f"{w}/quote.json"))
 assert q["routing"] == "CLASSIC", q
 print("quote out:", q["quote"]["output"]["amount"], "min:", q["quote"]["output"]["minimumAmount"], "impact %:", q["quote"]["priceImpact"])
 p = q["permitData"]
-types = dict(p["types"])
-types["EIP712Domain"] = [{"name":"name","type":"string"},{"name":"chainId","type":"uint256"},{"name":"verifyingContract","type":"address"}]
-json.dump({"types": types, "primaryType": "PermitSingle", "domain": p["domain"], "message": p["values"]}, open(f"{w}/typed.json", "w"))
-json.dump(p, open(f"{w}/permit.json", "w"))
 json.dump(q["quote"], open(f"{w}/quoteobj.json", "w"))
+if p is None:
+    print("no permit needed (a valid Permit2 allowance already exists)")
+    open(f"{w}/nopermit", "w").write("1")
+else:
+    types = dict(p["types"])
+    types["EIP712Domain"] = [{"name":"name","type":"string"},{"name":"chainId","type":"uint256"},{"name":"verifyingContract","type":"address"}]
+    json.dump({"types": types, "primaryType": "PermitSingle", "domain": p["domain"], "message": p["values"]}, open(f"{w}/typed.json", "w"))
+    json.dump(p, open(f"{w}/permit.json", "w"))
 PY
-SIG=$(cast wallet sign --private-key "$SEPOLIA_DEPLOYER_PRIVATE_KEY" --data --from-file "$W/typed.json")
-python3 - "$W" "$SIG" <<'PY'
+if [ -f "$W/nopermit" ]; then
+  python3 -c "import json;json.dump({'quote': json.load(open('$W/quoteobj.json'))}, open('$W/swapreq.json','w'))"
+else
+  SIG=$(cast wallet sign --private-key "$SEPOLIA_DEPLOYER_PRIVATE_KEY" --data --from-file "$W/typed.json")
+  python3 - "$W" "$SIG" <<'PY'
 import json, sys
 w, sig = sys.argv[1], sys.argv[2]
 json.dump({"quote": json.load(open(f"{w}/quoteobj.json")), "signature": sig, "permitData": json.load(open(f"{w}/permit.json"))}, open(f"{w}/swapreq.json", "w"))
 PY
+fi
 call swap "$W/swapreq.json" > "$W/swap.json"
 TO=$(python3 -c "import json;s=json.load(open('$W/swap.json'));print(s['swap']['to'])")
 DATA=$(python3 -c "import json;s=json.load(open('$W/swap.json'));d=s['swap']['data'];assert d and d!='0x';print(d)")
