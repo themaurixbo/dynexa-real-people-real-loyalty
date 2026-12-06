@@ -1,3 +1,56 @@
+# DYNEXA REAL ECONOMY
+
+*From Real Loyalty to Real Economy.*
+
+DYNEXA started as a loyalty app for small businesses in Latin America. The goal now is a business economy where the value handed out as loyalty can circulate among customers, merchants, businesses and suppliers. Loyalty stays as the way value is distributed; this repository adds the first pieces of what comes after it.
+
+Live app: https://realloyalty.dynexa.us · Continues "DYNEXA: Real People, Real Loyalty" from ETHOnline 2026.
+
+## The five layers, and where each stands
+
+| Layer | Status | Evidence |
+|---|---|---|
+| 1. Value distribution (loyalty, GiftTokens) | **Built at ETHOnline, live.** Rewards are paid in USDC, GiftTokens or off-chain DYNEXA points. They are **not** paid in the DXA token yet. | [Docs from ETHOnline](#ethonline-baseline) |
+| 2. Value circulation (customers, merchants, businesses) | **Partly.** Customers can send USDC or a GiftToken to a friend, and customers pay merchants at the POS. DXA does not circulate between merchants. | `apps/api/src/routes/transfers.ts`, `dynexa.ts` |
+| 3. Value exchange (Uniswap v4) | **Built on Ethereum Sepolia with test tokens**, run from scripts. Not connected to the app. | [VERIFICATION.md](docs/hackathon-2026/VERIFICATION.md), [TRANSACTIONS.md](docs/hackathon-2026/TRANSACTIONS.md) |
+| 4. Intelligent orchestration (AI treasury agent) | **Not built.** The code has a reward agent and an evidence verifier; neither quotes, plans or executes swaps. | [VERIFICATION.md](docs/hackathon-2026/VERIFICATION.md#treasury-agent) |
+| 5. Commercial settlement (B2B, suppliers) | **Partly.** Companies, roles, suppliers, invoices and policy-checked payment requests work up to "approved". No money moves. | `apps/api/src/payments/`, `docs/hackathon-2026/SECURITY_REVIEW.md` |
+
+## What was built during Agentic Markets (Dec 3-6, 2026)
+
+Baseline: commit `5501852`, the last ETHOnline commit. Everything below is after it. Itemised list: [NEW_FEATURES.md](docs/hackathon-2026/NEW_FEATURES.md).
+
+- **Security.** We audited our own app and fixed nine ways to move money without permission, then an SSRF in the proof verifier, then added rate limits to claims. 46 API tests pass.
+- **Access control.** Server-verified sign-in, company roles (owner, admin, approver, operator), company verification by a platform admin, append-only audit log.
+- **Supplier payments.** Suppliers with second-person wallet approval, invoices with a SHA-256 fingerprint, payment requests decided by fixed rules and idempotent.
+- **DXA and Uniswap v4 on Ethereum Sepolia.** A capped ERC-20, a worthless test stablecoin, a v4 pool (fee 0.30%, no hook), and two swaps that succeeded: one through the v4 contracts and one built by the Uniswap Trading API.
+
+| | |
+|---|---|
+| DXA | [`0x2Eb375527e9a4b7f503E7c28600f2E40A2E0FC50`](https://sepolia.etherscan.io/address/0x2Eb375527e9a4b7f503E7c28600f2E40A2E0FC50) |
+| tUSD (test) | [`0xD915E4de0cD4c2d1B29Cbd3fe015e60Ae2A2181c`](https://sepolia.etherscan.io/address/0xD915E4de0cD4c2d1B29Cbd3fe015e60Ae2A2181c) |
+| Pool id | `0xfa4fa4cb14bdbd590df6424fd3103ef36867866cdc7a24638586c5ad5805c349` |
+| Swap by contract | [`0xfbcf54b9…b084a3`](https://sepolia.etherscan.io/tx/0xfbcf54b9cbd95f6444f5337b43ea5cfffd20f266f4eb2080fcd241cbd2b084a3): 5,000 DXA for 474.602106 tUSD |
+| Swap by Trading API | [`0x1640536e…8001`](https://sepolia.etherscan.io/tx/0x1640536e846e1e94352aa2cd25e4059bb6ebbed196f8e4e5b0b25a22f8c68001): 500 DXA for 44.969405 tUSD |
+
+## Honest limits
+
+- Test tokens only. The pool is test liquidity, not a market.
+- 1 DXA = Bs 1 is a commercial reference of ours. DXA is not recognised as a currency, has no price guarantee and cannot be redeemed.
+- No treasury agent. Neither app calls Uniswap; the swaps ran from scripts.
+- Approved payment requests do not send money. There is no on-chain payment contract.
+- Bloxchain, ENS and Hedera were not attempted.
+- Open security risks (one shared hot key, World ID signal not checked on the server, rate limits only on claims) are in [SECURITY_REVIEW.md](docs/hackathon-2026/SECURITY_REVIEW.md).
+
+## Documents
+
+[VERIFICATION.md](docs/hackathon-2026/VERIFICATION.md) · [TRANSACTIONS.md](docs/hackathon-2026/TRANSACTIONS.md) · [UNISWAP_INTEGRATION.md](docs/hackathon-2026/UNISWAP_INTEGRATION.md) · [FEEDBACK.md](FEEDBACK.md) · [SUBMISSION_EN.md](docs/hackathon-2026/SUBMISSION_EN.md) · [DEMO_SCRIPT.md](docs/hackathon-2026/DEMO_SCRIPT.md) · [AI_USAGE_DISCLOSURE.md](AI_USAGE_DISCLOSURE.md) · [NEXT_STEPS.md](docs/hackathon-2026/NEXT_STEPS.md)
+
+---
+
+<a id="ethonline-baseline"></a>
+# ETHOnline baseline (Sep 2026)
+
 ## OUR MOTIVATION AS LATINS ;)
 
 We are excited to be here at ETHOnline 2026 because we believe our idea/ project  has what it takes to stand among the hackathon’s best. We are solving a problem that may seem simple, but is deeply frustrating and familiar to millions of people across Latin America.

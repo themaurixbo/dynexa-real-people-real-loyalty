@@ -21,3 +21,9 @@ Only product lessons, not code:
 
 History starts at the initial commit of this repository during the event. Commits
 are incremental. No commits, timestamps or history were fabricated.
+
+## Agentic Markets (Dec 3-6, 2026)
+
+This repository continues the ETHOnline project. The Agentic Markets baseline is commit
+`5501852`; the list of what came after it is in `docs/hackathon-2026/NEW_FEATURES.md` and
+`docs/hackathon-2026/VERIFICATION.md`. The history was not rewritten.

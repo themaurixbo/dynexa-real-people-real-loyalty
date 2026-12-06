@@ -1,39 +1,50 @@
-# DYNEXA — submission text (English)
+# DYNEXA REAL ECONOMY: submission text (English)
 
-**Name:** DYNEXA
+**Name:** DYNEXA REAL ECONOMY
 
-**Tagline:** Business money you can approve, not just send: verified companies, two-person approval and policy checks, with a DXA token trading on Uniswap v4.
+**Tagline:** From Real Loyalty to Real Economy.
 
-**Continuity:** continues "DYNEXA: Real People, Real Loyalty" from ETHOnline 2026 (https://ethglobal.com/showcase/dynexa-real-loyalty-p7vin).
+**Short description (max 100):** Loyalty value that can move: company payments with approvals, and DXA on a Uniswap v4 pool.
 
-## What it is
+**Continuity:** continues "DYNEXA: Real People, Real Loyalty" from ETHOnline 2026 (https://ethglobal.com/showcase/dynexa-real-loyalty-p7vin). Baseline commit `5501852`.
 
-DYNEXA started as a loyalty app for small businesses in Bolivia: customers prove a purchase with a photo, an agent checks it, and the reward is paid. This week we turned it into something a company can trust with its money.
+## Description
+
+DYNEXA started at ETHOnline as a loyalty app for small businesses in Bolivia: a customer proves a purchase, an agent checks it, and the reward is paid. Our direction is a business economy where value handed out as loyalty can circulate among customers, merchants, businesses and suppliers. Loyalty is how value gets distributed; this week we built the first pieces of what sits after it.
+
+What exists today, layer by layer:
+
+1. **Distribution (live):** loyalty campaigns paid in USDC, GiftTokens or off-chain DYNEXA points. Not yet in DXA.
+2. **Circulation (partial):** customers can send USDC or a GiftToken to a friend and pay merchants at the POS.
+3. **Exchange (new, testnet):** DXA, a capped ERC-20, has a Uniswap v4 pool on Ethereum Sepolia and two successful swaps.
+4. **Orchestration (not built):** there is no treasury agent yet. Our two agents check evidence and pay rewards; they do not touch Uniswap.
+5. **Settlement (partial, new):** companies with roles, verified suppliers, invoices and payment requests decided by fixed rules. Requests stop at "approved"; no money moves.
 
 ## What is new this week
 
-- **We audited our own app and fixed what we found.** Nine ways to move money without permission (for example a negative POS charge, or one photo rewarded many times), plus later findings. Each has a test; 46 API tests pass. See `docs/hackathon-2026/SECURITY_REVIEW.md`.
-- **Real sign-in and company accounts.** The server verifies the Privy token on every private call. Companies have roles (owner, admin, approver, operator), are separated from each other, and must be verified by a DYNEXA admin before they can spend. The audit log cannot be edited.
-- **Suppliers, invoices, payment requests.** A supplier's wallet must be approved by a second person; changing it cancels open payments. An invoice stores only the document's SHA-256. A payment request is decided by fixed rules (chain, verified supplier, approved wallet, currency, per-payment and daily limits), is idempotent and moves through explicit states. **This prototype stops at "approved": it does not send the money.**
-- **DXA token and a Uniswap v4 pool on Ethereum Sepolia.** Capped ERC-20 with role-gated issuance. We deployed it with a worthless test stablecoin, opened a v4 pool and executed one swap with a minimum-output guard: 5,000 DXA in, 474.602106 tUSD out, equal to the on-chain quote. Transactions: `docs/hackathon-2026/TRANSACTIONS.md`.
+- We audited our own app and fixed nine ways to move money without permission, plus an SSRF in the proof verifier. 46 API tests pass.
+- Server-verified sign-in; company roles and platform verification; append-only audit log.
+- Suppliers with second-person wallet approval; invoices with a SHA-256 fingerprint; idempotent payment requests.
+- DXA token, a worthless test stablecoin and a v4 pool on Sepolia: 5,000 DXA swapped for 474.602106 tUSD through the v4 contracts, and 500 DXA for 44.969405 tUSD through a swap built by the Uniswap Trading API, both equal to their quotes.
 
-The app is live at https://realloyalty.dynexa.us with these changes.
+Evidence: [VERIFICATION.md](VERIFICATION.md) and [TRANSACTIONS.md](TRANSACTIONS.md). The API and web changes are live at https://realloyalty.dynexa.us.
 
-## Built with
+## How it's made
 
-Next.js, Fastify, PostgreSQL, Privy, Foundry, viem, Uniswap v4 (PositionManager, V4Quoter, Universal Router, Permit2) on Ethereum Sepolia. Arc and World ID are used by the loyalty flows from ETHOnline.
+Next.js, Fastify, PostgreSQL, Privy, Foundry, viem. Uniswap v4 PositionManager, V4Quoter, Universal Router and Permit2 on Ethereum Sepolia, then the Trading API on the same pool (`protocols: V4`, no hooks). Neither app calls Uniswap yet; the swaps run from scripts in `packages/contracts/script`. Hacky parts: Sepolia needed about 5x Foundry's gas estimate to create contracts, and sqrtPriceX96 overflowed with mixed decimals until we used mulDiv.
 
 ## Sponsors
 
-- **Uniswap:** v4 contracts used directly on Sepolia (pool, liquidity, quoted and guarded swap), plus a swap through the Trading API on the same pool (500 DXA in, 44.969405 tUSD out, equal to the quote). The API call runs from a script, not from the app. Feedback: `FEEDBACK.md`.
-- ParticleCS / Bloxchain, ENS, Hedera: **not attempted.**
+- **Uniswap:** v4 contracts and the Trading API, on Ethereum Sepolia. Feedback in `FEEDBACK.md`.
+- Bloxchain, ENS and Hedera: not attempted.
 
-## Honest limits
+## Limits
 
-Test tokens only; DXA has no redemption and 1 DXA = Bs 1 is a commercial reference, not a peg. Approved payments do not execute. No on-chain payment contract yet. Several open risks remain (one shared hot key, World ID signal not checked on the server); they are listed in the security review.
+Test tokens only; the pool is test liquidity, not a market. 1 DXA = Bs 1 is our own commercial reference: DXA is not an official currency, has no price guarantee and cannot be redeemed. Approved payments do not execute and there is no on-chain payment contract. Open risks are listed in the security review.
 
 ## Links
 
 - Repo: https://github.com/themaurixbo/dynexa-real-people-real-loyalty
 - Live app: https://realloyalty.dynexa.us
-- Demo video: <add link>
+- AI usage: `AI_USAGE_DISCLOSURE.md`
+- Demo video: <upload to ETHGlobal>
