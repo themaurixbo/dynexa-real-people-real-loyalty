@@ -44,6 +44,20 @@ Quote from V4Quoter before sending: 474.602106 tUSD for 5,000 DXA. Minimum accep
 Result read back from the chain: the test wallet went from 6,000 to 1,000 DXA and
 from 100 to 574.602106 tUSD, so it received exactly the quote.
 
+## Swap through the Uniswap Trading API
+
+Script: `packages/contracts/script/trading-api-swap.sh` (quote, Permit2 signature,
+`/swap`, broadcast; test wallet only). The API chose a one-hop v4 route through the
+DXA / tUSD pool above and built the call for its Universal Router 2.1.2
+(`0x7E4f6c5e954Da5c61B3423D81E2277431Ac043f3`).
+
+| Attempt | Transaction | Result |
+|---|---|---|
+| 5,000 DXA | [`0x43186174…da56`](https://sepolia.etherscan.io/tx/0x431861740a1ba15d53d0d32a16a6549403591354db0525fcccf21ce3d25dda56) | Reverted: the wallet held only 1,000 DXA (`TRANSFER_FROM_FAILED`) |
+| 500 DXA, minimum 44.519710 tUSD | [`0x1640536e…8001`](https://sepolia.etherscan.io/tx/0x1640536e846e1e94352aa2cd25e4059bb6ebbed196f8e4e5b0b25a22f8c68001) | Success: received 44.969405 tUSD, equal to the API quote |
+
+Read back from the chain: tUSD balance went from 574.602106 to 619.571511.
+
 ## Failed attempts
 
 Two earlier attempts to deploy `DXAToken` ran out of gas and reverted
@@ -56,4 +70,4 @@ addresses above are from the third attempt.
 ## Not on chain
 
 No Bloxchain account, ENS name or Hedera transaction exists. The payment-approval
-flow in the app does not send funds. The Uniswap Trading API was not used.
+flow in the app does not send funds. 

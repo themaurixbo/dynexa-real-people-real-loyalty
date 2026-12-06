@@ -25,7 +25,7 @@ Next.js, Fastify, PostgreSQL, Privy, Foundry, viem, Uniswap v4 (PositionManager,
 
 ## Sponsors
 
-- **Uniswap:** v4 contracts used directly on Sepolia (pool, liquidity, quoted and guarded swap). The Trading API was **not** used. Feedback: `FEEDBACK.md`.
+- **Uniswap:** v4 contracts used directly on Sepolia (pool, liquidity, quoted and guarded swap), plus a swap through the Trading API on the same pool (500 DXA in, 44.969405 tUSD out, equal to the quote). The API call runs from a script, not from the app. Feedback: `FEEDBACK.md`.
 - ParticleCS / Bloxchain, ENS, Hedera: **not attempted.**
 
 ## Honest limits

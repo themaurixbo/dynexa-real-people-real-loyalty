@@ -1,6 +1,6 @@
 # Uniswap integration
 
-Status: **pool and one swap executed on Ethereum Sepolia (test tokens). The Trading API has not been used.**
+Status: **pool, one swap through the v4 contracts and one swap through the Trading API executed on Ethereum Sepolia (test tokens).**
 
 ## Network
 
