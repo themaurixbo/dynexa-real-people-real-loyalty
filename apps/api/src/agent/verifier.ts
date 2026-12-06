@@ -1,3 +1,4 @@
+import { fetchPublicText } from "../lib/net.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { env } from "../lib/env.js";
@@ -62,8 +63,7 @@ async function resolveEvidenceUrl(url?: string): Promise<string | undefined> {
   if (!url || !url.startsWith("http")) return url;
   if (/\.(jpe?g|png|webp|gif)(\?|$)/i.test(url)) return url;
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(8_000) });
-    const html = await res.text();
+    const html = await fetchPublicText(url);
     const match = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
     return match?.[1] ?? url;
   } catch {

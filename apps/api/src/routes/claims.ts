@@ -13,6 +13,7 @@ import {
 import { APPROVERS, assertVerified, requireMember, requireUser, requireWallet } from "../lib/auth.js";
 import { UnconfirmedTxError } from "../lib/chain.js";
 import { HttpError } from "../lib/errors.js";
+import { limit } from "../lib/limits.js";
 
 const { claims, campaigns, users, payouts, giftTokenIssuances, blockchainTransactions } = schema;
 
@@ -35,11 +36,14 @@ const claimBody = z.object({
 
 export async function claimRoutes(app: FastifyInstance) {
   app.post("/claims", async (req, reply) => {
-    await requireUser(req);
+    const caller = await requireUser(req);
+    // Every claim costs a model call and a verifier fee.
+    limit(`claim:${caller.user.id}`, 6, 10 * 60_000);
+    limit("claim:all", 300, 60 * 60_000);
     const body = claimBody.parse(req.body);
     const session = body.customerAddress
       ? await requireWallet(req, body.customerAddress)
-      : await requireUser(req);
+      : caller;
     try {
       return await runRewardClaim({ ...body, userId: session.user.id } as Parameters<typeof runRewardClaim>[0]);
     } catch (e) {

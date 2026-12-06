@@ -24,11 +24,13 @@ below exist only on the hackathon branch.
 | S13 | Low | Balances and activity readable by address | Only the caller's own | code review |
 | S14 | High | Two approvals of one held claim could both pay | The claim is taken before paying | test |
 | S15 | Medium | Two simultaneous welcome requests could mint two gifts | Per-user lock | code review |
+| S16 | Medium | The verifier fetched any URL a user supplied, including internal addresses | https only, default port, no credentials; refuses internal addresses at connection time and after redirects; size and time caps | test |
+| S17 | Medium | Unlimited claims, each costing a model call and a verifier fee | 6 claims per account per 10 minutes and 300 per hour overall (in memory, one process) | test (counter) |
 
 The suite in `apps/api/test/` runs the real API against a throwaway database, a
 local anvil chain and a loopback stand-in for Privy; tokens are signed with a
 per-run key and verified by the same code as production. On Dec 3, 7 of the 9
-first money tests failed at baseline. On Dec 4 all 43 tests passed (security,
+first money tests failed at baseline. On Dec 5 all 46 tests passed (security,
 access control, policy, supplier payments).
 
 S5 matches exact bytes only: a second photo of the same receipt is not detected.
@@ -39,9 +41,8 @@ S5 matches exact bytes only: a second photo of the same receipt is not detected.
 |---|---|---|
 | O4 | High | The World proof's signal is not checked against the wallet on the server |
 | O5 | High | One hot key in `.env` is deployer, business, escrow and token owner. Since S10 only admin-verified companies can spend from it, but any of them can spend all of it |
-| O6 | Medium | The verifier fetches arbitrary URLs supplied by users (SSRF) |
 | O7 | Medium | Per-person claim limit can be raced |
-| O8 | Medium | No rate limiting; each claim costs a model call and a verifier fee |
+| O8 | Low | Rate limiting covers claims only; other routes are unlimited |
 | O10 | Medium | Balances, wallets and claims created before sign-in existed were not audited for abuse of S1–S12 |
 | O11 | Low | The second-person rule stops one account, not one person holding two; an owner can switch it off (audited) |
 
